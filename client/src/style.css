@@ -33,6 +33,11 @@ button { cursor: pointer; touch-action: manipulation; }
 .brand { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; } .brand h1 small { font-size: 20px; font-weight: 600; letter-spacing: 0; color: var(--mute); }
 .brand h1 { margin: 0; font-size: 46px; line-height: .9; font-weight: 800; letter-spacing: -.04em; color: var(--gold); }
 .brand p { margin: 0; color: var(--mute); line-height: 1.25; }
+.games { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; flex: none; }
+.game { display: flex; align-items: center; gap: 12px; height: 76px; padding: 0 14px; border: 3px solid transparent; border-radius: 18px; background: #24373a; overflow: hidden; } .game[aria-checked=true] { border-color: var(--gold); } .game b { font-size: 24px; font-weight: 800; }
+.home > * { flex: none; } .home { max-height: 82dvh; }
+@media (max-height: 700px) { .home { gap: 10px; padding-top: 14px; } .home .brand p { display: none; } .home .game { height: 66px; } }
+.fan { display: flex; padding-top: 4px; } .fan .card { width: 38px; height: 53px; flex: none; rotate: -7deg; box-shadow: -1px 1px 4px rgba(0,0,0,.4); } .fan .card + .card { margin-left: -18px; rotate: 8deg; }
 .field { height: 52px; border-radius: 14px; border: 1.5px solid var(--line); background: #0d1817; padding: 0 16px; font-size: 17px; width: 100%; user-select: text; -webkit-user-select: text; }
 .field::placeholder { color: #7f918b; }
 .field.code { text-align: center; letter-spacing: .25em; font-weight: 700; }
@@ -147,6 +152,6 @@ details summary { cursor: pointer; color: var(--mute); font-weight: 600; padding
 }
 @media (max-height: 460px) and (orientation: landscape) {
   .hand { height: 96px; } .order { left: auto; right: calc(10px + var(--sr)); translate: none; } .table { padding-bottom: calc(2px + var(--sb)); }
-  .panel { left: auto; right: 0; width: min(430px, 56vw); max-height: 100dvh; border-radius: 24px 0 0 0; }
+  .panel { left: auto; right: 0; bottom: 0; translate: none; width: min(430px, 56vw); max-height: 100dvh; border-radius: 24px 0 0 0; }
 }
 @media (prefers-reduced-motion: reduce) { .sheet, .feed li, .plus.show, .bubble.show { animation: none; } .bubble.show { animation-name: fade; } @keyframes fade { 0%, 90% { opacity: 1; } 100% { opacity: 0; } } .hand .card { transition: none; } }

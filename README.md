@@ -55,7 +55,7 @@ Barcha qarorlarni server qiladi. Har o'yinchiga faqat o'z kartalari yuboriladi.
 
 ## UNO
 
-Xona egasi lobbida 108 yoki UNO ni tanlaydi, har birining sozlamasi alohida. Standart qoidalardan farqlari: +2 va +4 ni ustiga tashlab o'tkazsa bo'ladi (sozlamada o'chiriladi), +4 ga e'tiroz bildirish yo'q (server noto'g'ri +4 ni o'zi qabul qilmaydi), birinchi ochilgan karta doim raqam.
+O'yin kirish ekranida tanlanadi, xona egasi uni lobbida ham almashtira oladi, har birining sozlamasi alohida. Standart qoidalardan farqlari: +2 va +4 ni ustiga tashlab o'tkazsa bo'ladi (sozlamada o'chiriladi), +4 ga e'tiroz bildirish yo'q (server noto'g'ri +4 ni o'zi qabul qilmaydi), birinchi ochilgan karta doim raqam.
 
 ## Yangi o'yin qo'shish
 

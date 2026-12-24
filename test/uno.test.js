@@ -149,6 +149,10 @@ test('1000 ta to‘liq o‘yin: karta yo‘qolmaydi, o‘yin tugaydi', () => {
     }
   }
 });
+test('xona kirishda tanlangan o‘yin bilan ochiladi, noto‘g‘ri qiymat 108 bo‘ladi', () => {
+  assert.equal(new Room('TEST', undefined, 'uno').G.meta.id, 'uno');
+  for (const bad of [undefined, null, 5, 'constructor', { toString: 1, valueOf: 1 }]) assert.equal(new Room('TEST', undefined, bad).G.meta.id, '108');
+});
 test('xona: egasi o‘yinni almashtiradi, «UNO» navbat vaqtini cho‘zmaydi', () => {
   const sock = () => ({ readyState: 1, bufferedAmount: 0, sent: [], send(x) { this.sent.push(JSON.parse(x)); }, close() {} });
   const r = new Room('TEST');
@@ -159,6 +163,7 @@ test('xona: egasi o‘yinni almashtiradi, «UNO» navbat vaqtini cho‘zmaydi', 
     r.handle(b, { t: 'game', id: 'uno' });
     assert.equal(r.G.meta.id, '108');
     r.handle(a, { t: 'game', id: 'constructor' });
+    r.handle(a, { t: 'game', id: { toString: 1, valueOf: 1 } });
     assert.equal(r.G.meta.id, '108');
     r.handle(a, { t: 'options', options: { handSize: 4, turnTime: 90 } });
     r.handle(a, { t: 'game', id: 'uno' });

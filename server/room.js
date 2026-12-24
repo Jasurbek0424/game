@@ -5,6 +5,7 @@ import * as uno from './games/uno.js';
 // Yangi o'yin shu ro'yxatga bir xil interfeys bilan qo'shiladi:
 // meta, defaultOptions, cleanOptions, createGame, startRound, act, autoMove, view, addPlayer, current
 const GAMES = { 108: game108, uno };
+const gameOf = (id) => (typeof id === 'string' && Object.hasOwn(GAMES, id) ? GAMES[id] : null);
 // navbatsiz ham bo'ladigan hodisalar, o'ylash vaqtini yangilamaydi
 const SIDE = ['joined', 'left', 'uno', 'caught', 'reshuffle'];
 
@@ -15,10 +16,10 @@ const AWAY_MS = 12_000; // uzilgan o'yinchini shuncha kutamiz
 const NEXT_ROUND_MS = 20_000;
 
 export class Room {
-  constructor(code, onEmpty) {
+  constructor(code, onEmpty, game) {
     this.code = code;
     this.onEmpty = onEmpty;
-    this.G = GAMES['108'];
+    this.G = gameOf(game) ?? game108;
     this.options = { ...this.G.defaultOptions, turnTime: 45 };
     this.saved = {}; // boshqa o'yinga o'tilganda avvalgisining sozlamalari
     this.members = []; // {id, token, name, avatar, bot, ws, mic, num}
@@ -105,7 +106,7 @@ export class Room {
         if (isHost && this.game?.phase === 'gameEnd') { this.game = null; this.push([]); this.schedule(); }
         return;
       case 'game': {
-        if (!isHost || (this.game && this.game.phase !== 'gameEnd') || !Object.hasOwn(GAMES, msg.id) || msg.id === this.G.meta.id) return;
+        if (!isHost || (this.game && this.game.phase !== 'gameEnd') || !gameOf(msg.id) || msg.id === this.G.meta.id) return;
         this.saved[this.G.meta.id] = this.options;
         this.game = null;
         this.G = GAMES[msg.id];

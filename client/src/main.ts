@@ -22,6 +22,7 @@ const me = { id: '', cid: '', name: store.get('name') ?? '', avatar: store.get('
 let st: State | null = null;
 let linked = true;
 const uno = () => st?.kind === 'uno';
+let pick = store.get('game') === 'uno' ? 'uno' : '108'; // yangi xona qaysi o‘yin bilan ochiladi
 let roomCode = (location.pathname.match(/^\/([A-Za-z]{4})$/)?.[1] ?? '').toUpperCase();
 
 unlock();
@@ -100,8 +101,17 @@ function showHome() {
     if (!me.name) { inp.focus(); toast('Avval ismingizni yozing', true); return; }
     store.set('name', me.name); store.set('avatar', me.avatar);
     toast('Ulanmoqda…');
-    net.connect({ name: me.name, avatar: me.avatar, code: code || undefined, token: code ? store.get('token.' + code) : undefined });
+    net.connect({ name: me.name, avatar: me.avatar, game: pick, code: code || undefined, token: code ? store.get('token.' + code) : undefined });
   };
+  const open = h('button.btn.main', { onclick: () => go('') });
+  const games = h('div.games', { role: 'radiogroup', 'aria-label': 'O‘yin' }, [['108', '108', ['S8', 'HA']], ['uno', 'UNO', ['R71', 'WF1']]].map(([id, t, cards]) =>
+    h('button.game', { role: 'radio', 'data-id': id, onclick: () => choose(id as string) }, h('span.fan', { 'aria-hidden': 'true' }, (cards as string[]).map((c) => cardEl(c, 'i'))), h('b', {}, t as string))));
+  const choose = (id: string) => {
+    pick = id; store.set('game', id);
+    games.querySelectorAll<HTMLElement>('.game').forEach((x) => x.setAttribute('aria-checked', String(x.dataset.id === id)));
+    open.textContent = `${id === 'uno' ? 'UNO' : '108'} xonasini ochish`;
+  };
+  choose(pick);
   const strip = h('div.avatars', { role: 'radiogroup', 'aria-label': 'Personaj' }, AVATARS.map((a) =>
     h('button.av', { role: 'radio', 'aria-checked': String(a === me.avatar), 'aria-label': `Personaj ${AVATARS.indexOf(a) + 1}`, onclick: (e: Event) => {
       me.avatar = a; strip.querySelectorAll('.av').forEach((x) => x.setAttribute('aria-checked', String(x === e.currentTarget))); preview();
@@ -113,10 +123,10 @@ function showHome() {
   inp.addEventListener('keydown', (e) => e.key === 'Enter' && roomCode && go(roomCode));
   mount(h('div.panel.home', { 'data-cover': 'sheet' },
     h('div.brand', {}, h('h1', {}, '108', h('small', {}, ' va '), 'UNO'), h('p', {}, roomCode ? `${roomCode} xonasiga taklif qilindingiz` : 'Do‘stlar bilan bir stol atrofida')),
-    inp, strip,
+    !roomCode && games, inp, strip,
     roomCode
       ? h('div.row', {}, h('button.btn.main', { onclick: () => go(roomCode) }, 'Stolga o‘tirish'), h('button.btn', { onclick: () => { roomCode = ''; history.replaceState(null, '', '/'); showHome(); } }, 'Boshqa xona'))
-      : [h('button.btn.main', { onclick: () => go('') }, 'Yangi xona ochish'), h('div.row', {}, code, h('button.btn', { onclick: join }, 'Kodga kirish'))],
+      : [open, h('div.row', {}, code, h('button.btn', { onclick: join }, 'Kodga kirish'))],
   ));
   requestAnimationFrame(() => { const a = strip.querySelector<HTMLElement>('[aria-checked=true]'); if (a) strip.scrollLeft = a.offsetLeft - strip.clientWidth / 2 + 32; });
 }

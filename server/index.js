@@ -41,10 +41,10 @@ const server = http.createServer((req, res) => {
 });
 
 const LETTERS = 'ABCDEFGHJKLMNPQRSTUVXYZ';
-function newRoom() {
+function newRoom(game) {
   let code;
   do code = Array.from({ length: 4 }, () => LETTERS[crypto.randomInt(LETTERS.length)]).join(''); while (rooms.has(code));
-  const r = new Room(code);
+  const r = new Room(code, undefined, game);
   rooms.set(code, r);
   return r;
 }
@@ -74,7 +74,7 @@ wss.on('connection', (ws) => {
         if (!room) return fail('Bunday xona topilmadi. Kodni tekshiring yoki yangi xona oching.', true);
       } else {
         if (rooms.size >= 500) return fail('Server band, birozdan keyin urinib ko‘ring');
-        room = newRoom();
+        room = newRoom(msg.game);
       }
       const name = String(msg.name ?? '').replace(/[\p{C}]/gu, '').trim().slice(0, 16);
       const r = room.join(ws, { token: typeof msg.token === 'string' ? msg.token : null, name, avatar: msg.avatar });
