@@ -13,7 +13,7 @@ export const meta = { id: '108', minPlayers: 2, maxPlayers: 6 };
 export const defaultOptions = {
   handSize: 5, // boshida nechta karta tarqatiladi
   penaltySkips: true, // 6 va 7 dan karta olgan odam navbatini ham yo'qotadimi
-  kingOfSpades: false, // qarg'a qiroli: keyingi odam 4 ta oladi
+  kingOfSpades: true, // qarg'a qiroli: keyingi odam 4 ta oladi
 };
 
 export function cleanOptions(o = {}, prev = defaultOptions) {
@@ -37,11 +37,13 @@ export function createGame(ids, options, rnd = Math.random) {
   const g = {
     options: cleanOptions(options),
     rnd,
-    players: ids.map((id) => ({ id, hand: [], score: 0, out: false })),
+    players: ids.map((id) => ({ id, hand: [], score: 0, out: false, done: false })),
     deck: [], discard: [], suit: null,
     turn: 0, starter: -1, round: 0,
     drawn: false, // shu navbatda karta oldimi
     cover: null, // '8' yoki 'A': o'sha odam ustini yopishi kerak
+    pending: 0, // 6, 7, qirol yig'indisi: navbatdagi odam shuncha oladi yoki ustiga tashlab o'tkazadi
+    finished: [], // shu raundda kartasini tugatganlar, tartib bilan
     phase: 'idle', // idle | play | roundEnd | gameEnd
     results: null, winner: null,
   };
@@ -50,13 +52,15 @@ export function createGame(ids, options, rnd = Math.random) {
 
 const player = (g, id) => g.players.find((p) => p.id === id);
 export const active = (g) => g.players.filter((p) => !p.out);
+/** Shu raundda hali o'ynayotganlar */
+export const playing = (g) => g.players.filter((p) => !p.out && !p.done);
 export const current = (g) => (g.phase === 'play' ? g.players[g.turn] : null);
 
 function step(g, from, n = 1) {
   let i = from;
   while (n > 0) {
     i = (i + 1) % g.players.length;
-    if (!g.players[i].out) n--;
+    if (!g.players[i].out && !g.players[i].done) n--;
   }
   return i;
 }
@@ -79,6 +83,10 @@ function take(g, p, n, ev) {
 export function startRound(g) {
   const ev = [];
   g.round++;
+  for (const p of g.players) p.done = false;
+  g.finished = [];
+  g.pending = 0;
+  g.moves = 0;
   g.starter = step(g, g.starter < 0 ? g.players.length - 1 : g.starter);
   g.deck = shuffle(SUITS.flatMap((s) => RANKS.map((r) => s + r)), g.rnd);
   g.discard = [];
@@ -95,7 +103,11 @@ export function startRound(g) {
   return ev;
 }
 
+/** Karta keyingi odamga nechta oldiradi */
+const penaltyOf = (g, card) => (rankOf(card) === '6' ? 1 : rankOf(card) === '7' ? 2 : g.options.kingOfSpades && card === 'SK' ? 4 : 0);
+
 export function canPlay(g, card) {
+  if (g.pending && !penaltyOf(g, card)) return false;
   const top = g.discard[g.discard.length - 1];
   return rankOf(card) === 'Q' || rankOf(card) === rankOf(top) || suitOf(card) === g.suit;
 }
@@ -106,7 +118,18 @@ function pass(g, n = 1) {
   g.cover = null;
 }
 
-function endRound(g, winner, ev) {
+/** Navbatdagi odam yig'ilgan kartalarni oladi */
+function takePending(g, ev) {
+  const v = g.players[g.turn];
+  const n = take(g, v, g.pending, ev);
+  g.pending = 0;
+  ev.push({ t: 'penalty', id: v.id, n });
+  if (g.options.penaltySkips) pass(g);
+}
+
+/** Bitta odam qolganda chaqiriladi: faqat uning qo'li ochko bo'ladi */
+function endRound(g, ev) {
+  const loser = playing(g)[0];
   g.phase = 'roundEnd';
   g.cover = null;
   g.results = active(g).map((p) => {
@@ -118,7 +141,7 @@ function endRound(g, winner, ev) {
     return { id: p.id, hand: [...p.hand], add, total, reset, out: total > LIMIT };
   });
   for (const r of g.results) if (r.out) player(g, r.id).out = true;
-  ev.push({ t: 'roundEnd', winner: winner.id });
+  ev.push({ t: 'roundEnd', winner: g.finished[0], loser: loser.id });
   const left = active(g);
   if (left.length === 1) {
     g.phase = 'gameEnd';
@@ -132,6 +155,12 @@ export function act(g, id, a) {
   const ev = [];
   const p = player(g, id);
   if (g.phase !== 'play' || !p || current(g) !== p) return { error: 'Hozir sizning navbatingiz emas' };
+
+  g.moves++;
+  if (a.t === 'draw' && g.pending) {
+    takePending(g, ev);
+    return { events: ev };
+  }
 
   if (a.t === 'draw') {
     if (g.drawn) return { error: 'Bu navbatda karta olib bo‘ldingiz' };
@@ -151,7 +180,7 @@ export function act(g, id, a) {
   if (a.t !== 'play') return { error: 'Noma’lum harakat' };
   const i = p.hand.indexOf(a.card);
   if (i < 0) return { error: 'Bu karta sizda yo‘q' };
-  if (!canPlay(g, a.card)) return { error: 'Bu karta mos kelmaydi' };
+  if (!canPlay(g, a.card)) return { error: g.pending ? `Mos 6, 7${g.options.kingOfSpades ? ' yoki qarg‘a qiroli' : ''} tashlang yoki ${g.pending} ta karta oling` : 'Bu karta mos kelmaydi' };
   const rank = rankOf(a.card);
   if (rank === 'Q' && !SUITS.includes(a.suit)) return { error: 'Mastni tanlang' };
 
@@ -162,7 +191,7 @@ export function act(g, id, a) {
   g.cover = null;
   ev.push({ t: 'play', id, card: a.card, suit: rank === 'Q' ? a.suit : undefined });
 
-  const duel = active(g).length === 2;
+  const duel = playing(g).length === 2;
   // 8 ni (ikki kishi qolganda tuzni ham) yopmasdan yutib bo'lmaydi
   if (rank === '8' || (rank === 'A' && duel)) {
     g.cover = rank;
@@ -170,19 +199,21 @@ export function act(g, id, a) {
     return { events: ev };
   }
 
-  const penalty = rank === '6' ? 1 : rank === '7' ? 2 : g.options.kingOfSpades && a.card === 'SK' ? 4 : 0;
-  let advance = 1;
-  if (penalty) {
-    const v = g.players[step(g, g.turn)];
-    const n = take(g, v, penalty, ev);
-    ev.push({ t: 'penalty', id: v.id, n });
-    if (g.options.penaltySkips) advance = 2;
-  } else if (rank === 'A') {
-    ev.push({ t: 'skip', id: g.players[step(g, g.turn)].id });
-    advance = 2;
+  if (!p.hand.length) {
+    p.done = true;
+    g.finished.push(id);
+    ev.push({ t: 'finish', id, place: g.finished.length });
   }
-  if (!p.hand.length) endRound(g, p, ev);
-  else pass(g, advance);
+  const over = playing(g).length === 1;
+  if (rank === 'A' && !over) {
+    ev.push({ t: 'skip', id: g.players[step(g, g.turn)].id });
+    pass(g);
+  }
+  pass(g);
+  g.pending += penaltyOf(g, a.card);
+  // qaytaradigan kartasi yo'q odam kutib o'tirmaydi, darrov oladi
+  if (g.pending && (over || !g.players[g.turn].hand.some((c) => canPlay(g, c)))) takePending(g, ev);
+  if (over) endRound(g, ev);
   return { events: ev };
 }
 
@@ -196,16 +227,18 @@ export function autoMove(g, id) {
       const r = rankOf(c);
       let v = POINTS[r] + count(suitOf(c), c);
       if (r === 'Q') v -= 8; // damani keyinga saqlash
-      if (r === '8' || (r === 'A' && active(g).length === 2)) {
+      if (r === '8' || (r === 'A' && playing(g).length === 2)) {
         // yopadigan karta bo'lsagina foydali
         const covers = p.hand.some((x) => x !== c && (suitOf(x) === suitOf(c) || rankOf(x) === r || rankOf(x) === 'Q'));
         v += covers ? 6 : -12;
       }
       return v;
     };
-    const card = ok.sort((a, b) => value(b) - value(a))[0];
+    // raund cho'zilib ketsa botlar bir xil yurishni aylantirib qolmasin
+    const stuck = g.moves > 150 && g.rnd() < 0.3;
+    const card = stuck ? ok[Math.floor(g.rnd() * ok.length)] : ok.sort((a, b) => value(b) - value(a))[0];
     if (rankOf(card) !== 'Q') return { t: 'play', card };
-    const suit = [...SUITS].sort((a, b) => count(b, card) - count(a, card))[0];
+    const suit = stuck ? SUITS[Math.floor(g.rnd() * 4)] : [...SUITS].sort((a, b) => count(b, card) - count(a, card))[0];
     return { t: 'play', card, suit };
   }
   return g.drawn ? { t: 'pass' } : { t: 'draw' };
@@ -221,15 +254,15 @@ export function view(g, id) {
     top: g.discard[g.discard.length - 1] ?? null,
     discardCount: g.discard.length,
     suit: g.suit, deck: g.deck.length,
-    cover: g.cover, drawn: g.drawn,
+    cover: g.cover, drawn: g.drawn, pending: g.pending,
     hand: me ? me.hand : [],
     playable: mine ? me.hand.filter((c) => canPlay(g, c)) : [],
-    players: g.players.map((p) => ({ id: p.id, count: p.hand.length, score: p.score, out: p.out })),
+    players: g.players.map((p) => ({ id: p.id, count: p.hand.length, score: p.score, out: p.out, place: g.finished.indexOf(p.id) + 1 })),
     results: g.results, winner: g.winner,
   };
 }
 
 /** O'rtada qo'shilgan odam keyingi raunddan, eng yuqori ochko bilan kiradi */
 export function addPlayer(g, id) {
-  g.players.push({ id, hand: [], score: Math.max(0, ...active(g).map((p) => p.score)), out: false });
+  g.players.push({ id, hand: [], score: Math.max(0, ...active(g).map((p) => p.score)), out: false, done: false });
 }

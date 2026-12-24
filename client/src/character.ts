@@ -30,7 +30,9 @@ function rotateWorld(bone: THREE.Object3D, R: THREE.Quaternion) {
   bone.updateWorldMatrix(false, true);
 }
 
-type Arm = { up: THREE.Object3D; fore: THREE.Object3D; hand: THREE.Object3D; fingers: THREE.Object3D[][]; side: 1 | -1 };
+type Arm = { up: THREE.Object3D; fore: THREE.Object3D; hand: THREE.Object3D; fingers: THREE.Object3D[][]; side: 1 | -1; bones: Pose[] };
+/** clip: suyakning animatsiya bergan sof holati (IK va bosh burilishisiz) */
+type Pose = { bone: THREE.Object3D; clip: THREE.Quaternion };
 
 export class Character {
   group = new THREE.Group();
@@ -51,6 +53,8 @@ export class Character {
   private reach = -1; private reachTo = V();
   private hold = 0; private count = 0;
   private nextIdle = 6 + Math.random() * 10;
+  private poses: Pose[] = [];
+  private act: THREE.AnimationAction | null = null; // hozirgi imo-ishora, bir vaqtda faqat bitta
 
   static async create(id: string, cardGeo: THREE.BufferGeometry, cardMat: THREE.Material) {
     const [body, anim] = await preload(id);
@@ -80,11 +84,14 @@ export class Character {
     this.base.time = Math.random() * this.base.getClip().duration;
     const g = (n: string) => this.model.getObjectByName('Bip01_' + n)!;
     this.head = g('Head'); this.neck = g('Neck');
-    const arm = (s: 'L' | 'R'): Arm => ({
-      up: g(`${s}_UpperArm`), fore: g(`${s}_Forearm`), hand: g(`${s}_Hand`), side: s === 'L' ? 1 : -1,
-      fingers: [1, 2, 3, 4].map((i) => ['', '1', '2'].map((j) => g(`${s}_Finger${i}${j}`))),
-    });
+    const pose = (bone: THREE.Object3D): Pose => ({ bone, clip: bone.quaternion.clone() });
+    const arm = (s: 'L' | 'R'): Arm => {
+      const up = g(`${s}_UpperArm`), fore = g(`${s}_Forearm`), hand = g(`${s}_Hand`);
+      const fingers = [1, 2, 3, 4].map((i) => ['', '1', '2'].map((j) => g(`${s}_Finger${i}${j}`)));
+      return { up, fore, hand, fingers, side: s === 'L' ? 1 : -1, bones: [up, fore, hand, ...fingers.flat()].map(pose) };
+    };
     this.L = arm('L'); this.R = arm('R');
+    this.poses = [pose(this.neck), pose(this.head), ...this.L.bones, ...this.R.bones];
     this.fan = new THREE.InstancedMesh(cardGeo, cardMat, 36);
     this.fan.count = 0; this.fan.castShadow = true; this.fan.frustumCulled = false;
     this.group.add(this.fan);
@@ -112,20 +119,31 @@ export class Character {
 
   gesture(name: 'shrug' | 'think' | 'look' | 'face') {
     const act = this.clips[name];
-    if (!act || act.isRunning()) return;
+    if (!act || this.act) return;
     act.reset().setLoop(THREE.LoopOnce, 1);
     act.clampWhenFinished = true;
-    act.crossFadeFrom(this.base, 0.5, false).play();
-    this.base.enabled = true;
-    const ms = (act.getClip().duration - 0.6) * 1000;
-    setTimeout(() => { this.base.reset().play(); this.base.time = 1 + Math.random() * 8; this.base.crossFadeFrom(act, 0.6, false); }, ms);
+    act.setEffectiveWeight(0).play();
+    this.act = act;
+  }
+
+  /** Imo-ishora va asosiy holat vazni doim birga 1 bo'ladi, aks holda gavda boshlang'ich pozaga og'adi */
+  private blend() {
+    if (!this.act) return;
+    const left = this.act.getClip().duration - this.act.time;
+    const k = THREE.MathUtils.smoothstep(Math.min(this.act.time / 0.6, left / 0.7), 0, 1);
+    if (left < 0.02) { this.act.stop(); this.act = null; this.base.setEffectiveWeight(1); return; }
+    this.act.setEffectiveWeight(k); this.base.setEffectiveWeight(1 - k);
   }
 
   headWorld(out: THREE.Vector3) { return this.head.getWorldPosition(out); }
 
   update(dt: number) {
     this.time += dt;
+    // Mikser o'zgarmagan suyakni qayta yozmaydi. Oldin sof holatga qaytarmasak, burilishlar har kadrda yig'ilib qo'l qayrilib ketadi
+    for (const p of this.poses) p.bone.quaternion.copy(p.clip);
+    this.blend();
     this.mixer.update(dt);
+    for (const p of this.poses) p.clip.copy(p.bone.quaternion);
     if ((this.nextIdle -= dt) < 0) {
       this.nextIdle = 14 + Math.random() * 22;
       this.gesture(Math.random() < 0.6 ? 'look' : 'think');
@@ -167,18 +185,17 @@ export class Character {
         c.copy(this.reachTo); this.group.worldToLocal(c);
         c.y = 0.86; const r = Math.hypot(c.x, c.z), m = Math.min(r, 0.62); c.x *= m / r; c.z *= m / r;
         c.y += Math.sin(this.reach * Math.PI * 2) * 0.03;
-        this.solve(this.R, c, Math.min(1, k * 1.25), w.set(-c.x * 0.3 , -0.25, 1), u.set(0, -1, -0.25), 0.12);
+        this.solve(this.R, c, THREE.MathUtils.smoothstep(k, 0, 0.85), w.set(-c.x * 0.3 , -0.25, 1), u.set(0, -1, -0.25), 0.12);
       }
     }
     this.face(dt);
   }
 
-  /** Ikki suyakli IK. target, f (barmoq yo'nalishi), n (kaft yo'nalishi) guruhning mahalliy o'qlarida */
+  /** Ikki suyakli IK to'liq yechiladi, keyin animatsiya holati bilan weight bo'yicha aralashtiriladi. target, f (barmoq yo'nalishi), n (kaft yo'nalishi) guruhning mahalliy o'qlarida */
   private solve(arm: Arm, target: THREE.Vector3, weight: number, f: THREE.Vector3, n: THREE.Vector3, curl: number) {
     const gq = this.group.getWorldQuaternion(new THREE.Quaternion());
     const T = this.group.localToWorld(target.clone()), F = f.clone().normalize().applyQuaternion(gq), N = n.clone().normalize().applyQuaternion(gq);
     arm.up.getWorldPosition(a); arm.fore.getWorldPosition(b); arm.hand.getWorldPosition(c);
-    T.lerpVectors(c, T, weight);
     const l1 = a.distanceTo(b), l2 = b.distanceTo(c);
     const d = clamp(a.distanceTo(T), Math.abs(l1 - l2) + 0.01, l1 + l2 - 0.005);
     // tirsak burchagi
@@ -195,7 +212,7 @@ export class Character {
     arm.fore.getWorldPosition(b);
     const e1 = b.clone().sub(a).projectOnPlane(dir).normalize();
     const pole = new THREE.Vector3(arm.side * 0.45, -1, -0.15).applyQuaternion(gq).projectOnPlane(dir).normalize();
-    const ang = Math.atan2(u.crossVectors(e1, pole).dot(dir), e1.dot(pole)) * weight;
+    const ang = Math.atan2(u.crossVectors(e1, pole).dot(dir), e1.dot(pole));
     rotateWorld(arm.up, new THREE.Quaternion().setFromAxisAngle(dir, ang));
     // kaft yo'nalishi
     arm.hand.getWorldPosition(c);
@@ -206,11 +223,13 @@ export class Character {
     N.projectOnPlane(F).normalize();
     m1.makeBasis(hf, hn, hf.clone().cross(hn)); m2.makeBasis(F, N, F.clone().cross(N));
     const R = new THREE.Quaternion().setFromRotationMatrix(m2.multiply(m1.transpose()));
-    rotateWorld(arm.hand, new THREE.Quaternion().slerp(R, weight));
+    rotateWorld(arm.hand, R);
     // barmoqlarni bukish
     const K = F.clone().cross(N).normalize();
-    const fq = new THREE.Quaternion().setFromAxisAngle(K, curl * weight);
+    const fq = new THREE.Quaternion().setFromAxisAngle(K, curl);
     for (const finger of arm.fingers) for (const j of finger) rotateWorld(j, fq);
+    if (weight < 1) for (const p of arm.bones) p.bone.quaternion.slerpQuaternions(p.clip, q.copy(p.bone.quaternion), weight);
+    arm.up.updateWorldMatrix(false, true);
   }
 
   private face(dt: number) {

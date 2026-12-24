@@ -4,6 +4,7 @@ import { Net, type Ev, type Game, type State } from './net';
 import { Stage } from './stage';
 import { Voice } from './voice';
 import { Hand } from './hand';
+import { Chat } from './chat';
 import { preload } from './character';
 import { cardEl, cardName, h, icon, suitIcon } from './dom';
 import { muted, setMuted, sfx, unlock } from './sound';
@@ -27,7 +28,7 @@ const stage = new Stage($('gl') as HTMLCanvasElement);
 const hand = new Hand();
 const net = new Net({
   welcome(m) {
-    me.id = m.you; me.cid = m.cid; roomCode = m.code;
+    me.id = chat.me = m.you; me.cid = m.cid; roomCode = m.code;
     store.set('token.' + m.code, m.token);
     if (location.pathname !== '/' + m.code) history.replaceState(null, '', '/' + m.code);
     keepAwake();
@@ -35,12 +36,19 @@ const net = new Net({
   state: onState,
   error(e) { toast(e, true); sfx.bad(); },
   refused(e, gone) { st = null; if (gone) { roomCode = ''; history.replaceState(null, '', '/'); } showHome(); toast(e, true); },
-  say(id, n) { bubble(id, PHRASES[n]); const c = stage.character(id); if (c && [2, 4, 6, 7, 9].includes(n)) c.smile = 1; if (n === 3 || n === 5) c?.gesture('shrug'); },
+  chat(m) {
+    chat.add(m); if (m.id !== me.id) sfx.msg();
+    const c = stage.character(m.id), n = PHRASES.indexOf(m.text);
+    if (c && [2, 4, 6, 7, 9].includes(n)) c.smile = 1;
+    if (n === 3 || n === 5) c?.gesture('shrug');
+  },
+  chats: (list) => chat.reset(list),
   rtc: (from, data) => void voice.signal(from, data),
   audio: (b) => voice.packet(b),
   link(up) { linked = up; document.body.classList.toggle('offline', !up); if (!up) toast('Aloqa uzildi, qayta ulanmoqda…', true); },
   kicked() { st = null; showHome(); toast('Siz bu xonada boshqa qurilmadan kirdingiz yoki xonadan chiqarildingiz', true); },
 });
+const chat = new Chat(PHRASES, (text) => net.send({ t: 'chat', text }));
 const voice = new Voice((m) => net.send(m), (b) => net.bin(b));
 voice.onChange = () => renderMic();
 const name = (id?: string | null) => (id === me.id ? 'Siz' : st?.members.find((m) => m.id === id)?.name ?? '…');
@@ -54,16 +62,18 @@ function toast(text: string, strong = false) {
 async function keepAwake() { try { await navigator.wakeLock?.request('screen'); } catch { /* shart emas */ } }
 document.addEventListener('visibilitychange', () => { if (!document.hidden && st) keepAwake(); });
 function openModal(cls: string, ...kids: (Node | null | false)[]) {
+  if (cls !== 'result') chat.close();
   modal.replaceChildren(h('div.backdrop', { onclick: () => modal.dataset.lock !== '1' && closeModal() }), h('div.sheet', { class: cls, role: 'dialog', 'aria-modal': 'true' }, ...kids));
   modal.classList.add('open'); modal.dataset.lock = '';
 }
 function closeModal() { modal.classList.remove('open'); modal.replaceChildren(); resultShown = ''; }
 const head = (t: string) => h('div.mhead', {}, h('h2', {}, t), h('button.icon', { 'aria-label': 'Yopish', onclick: closeModal }, icon('close')));
-addEventListener('keydown', (e) => e.key === 'Escape' && modal.dataset.lock !== '1' && closeModal());
+addEventListener('keydown', (e) => { if (e.key !== 'Escape') return; if (chat.opened) chat.close(); else if (modal.dataset.lock !== '1') closeModal(); });
 
 const measure = () => {
   const p = ui.querySelector<HTMLElement>('[data-cover]');
   if (!p) return stage.setBottom(0);
+  chat.above(innerHeight - (p.querySelector('.bar3') ?? p).getBoundingClientRect().top);
   const r = p.getBoundingClientRect(), wide = innerWidth > 820 && p.dataset.cover === 'sheet';
   stage.setBottom(wide ? 0 : Math.min(0.62, (innerHeight - r.top) / innerHeight));
 };
@@ -80,7 +90,7 @@ async function share() {
 
 // ---------- bosh sahifa ----------
 function showHome() {
-  plates.replaceChildren(); plateMap.clear(); closeModal(); gameUi = null; lobbyUi = null;
+  plates.replaceChildren(); plateMap.clear(); closeModal(); chat.show(false); gameUi = null; lobbyUi = null;
   const preview = () => { stage.focus = null; stage.setTable(null, 0, 0); stage.setSeats([{ id: 'preview', avatar: me.avatar }], 'x'); };
   preview();
   const inp = h('input.field', { value: me.name, maxLength: 16, placeholder: 'Ismingiz', autocomplete: 'nickname', 'aria-label': 'Ismingiz', enterkeyhint: 'go' }) as HTMLInputElement;
@@ -139,10 +149,10 @@ function renderPlates(s: State) {
     const gp = s.game?.players.find((x) => x.id === m.id), playing = !!gp && s.game?.phase === 'play';
     const nm = p.el.querySelector('.nm')!;
     nm.replaceChildren(m.name, ...(m.mic ? [icon('mic')] : []));
-    p.count.textContent = gp && !gp.out && playing ? String(gp.count) : '';
+    p.count.textContent = gp && !gp.out && playing ? (gp.place ? '✓' : String(gp.count)) : '';
     p.count.classList.toggle('last', gp?.count === 1);
     p.el.classList.toggle('turn', s.game?.turn === m.id);
-    p.el.classList.toggle('gone', !m.online || !!gp?.out);
+    p.el.classList.toggle('gone', !m.online || !!gp?.out || (playing && !!gp?.place));
     p.el.title = !m.online ? 'Aloqada emas' : '';
     p.w = p.el.offsetWidth;
   }
@@ -165,7 +175,7 @@ function runTimer(s: State) {
 // ---------- xona (o'yindan oldin) ----------
 let lobbyUi: { root: HTMLElement; bub: HTMLElement } | null = null;
 function renderLobby(s: State) {
-  gameUi = null;
+  gameUi = null; chat.show(true);
   const host = s.host === me.id, o = s.options;
   const set = (x: object) => net.send({ t: 'options', options: x });
   const seg = <T,>(label: string, val: T, opts: [T, string][], key: string) => h('div.opt', {}, h('span', {}, label), h('div.seg', { role: 'group', 'aria-label': label }, opts.map(([v, t]) => h('button', { disabled: !host, 'aria-pressed': String(v === val), onclick: () => set({ [key]: v }) }, t))));
@@ -185,7 +195,7 @@ function renderLobby(s: State) {
       seg('6 va 7 dan olgan odam navbati', o.penaltySkips, [[true, 'o‘tadi'], [false, 'qoladi']], 'penaltySkips'),
       seg('Qarg‘a qiroli 4 ta oldiradi', o.kingOfSpades, [[false, 'yo‘q'], [true, 'ha']], 'kingOfSpades'),
       seg('O‘ylash vaqti', o.turnTime, [[30, '30 s'], [45, '45 s'], [90, '90 s'], [0, 'cheksiz']], 'turnTime')),
-    h('div.row', {}, micBtn(true),
+    h('div.row', {}, micBtn(true), chat.button(),
       host ? h('button.btn.main', { disabled: s.members.length < 2, onclick: () => net.send({ t: 'start' }) }, s.members.length < 2 ? 'Yana odam kerak' : 'O‘yinni boshlash')
         : h('p.wait', {}, `${name(s.host)} o‘yinni boshlashini kutyapmiz`)));
   lobbyUi = { root, bub };
@@ -221,11 +231,13 @@ function rules() {
   const r = (t: string, d: string) => h('div.rule', {}, h('b', {}, t), h('span', {}, d));
   openModal('', head('Qoidalar'), h('div.rules', {},
     h('p', {}, 'Stoldagi kartaning mastiga yoki raqamiga mos karta tashlang. Mos karta bo‘lmasa kolodadan bitta oling, u ham mos kelmasa «Menda yo‘q» deb o‘tkazing.'),
-    r('6', `Keyingi odam 1 ta oladi${o?.penaltySkips === false ? '' : ' va navbati o‘tadi'}`), r('7', `Keyingi odam 2 ta oladi${o?.penaltySkips === false ? '' : ' va navbati o‘tadi'}`),
+    r('6', 'Keyingi odam 1 ta oladi'), r('7', 'Keyingi odam 2 ta oladi'),
+    o?.kingOfSpades === false ? null : r('♠ Qirol', 'Keyingi odam 4 ta oladi'),
+    r('O‘tkazish', `Sizga 6, 7${o?.kingOfSpades === false ? '' : ' yoki ♠ qirol'} tushsa, masti yoki raqami mos shunday kartangizni ustiga tashlab, keyingi odamga o‘tkazasiz. Sonlar qo‘shilib boradi, qaytarolmagan odam hammasini oladi${o?.penaltySkips === false ? '' : ' va navbati o‘tadi'}`),
     r('8', 'O‘zingiz ustini yopasiz. Yopolmasangiz yoki istamasangiz 1 ta olib o‘tkazasiz'),
     r('Dama', 'Istalgan kartaga tushadi, mastni siz buyurasiz'), r('Tuz', 'Keyingi odam o‘tkaziladi. Ikki kishi qolganda ustini yopasiz'),
-    o?.kingOfSpades ? r('♠ Qirol', 'Keyingi odam 4 ta oladi') : null,
     h('p', {}, 'Karta tugasa, stoldagi oxirgisidan boshqa hammasi aralashtirilib yana kolodaga qo‘yiladi.'),
+    h('p', {}, 'Kartasini tugatgan odam chiqadi, qolganlar davom etadi. Raund bitta odam qolganda tugaydi va faqat uning qo‘lidagi kartalar ochko bo‘ladi.'),
     h('p', {}, 'Ochko: tuz 11, o‘nlik 10, qirol 4, dama 3, valet 2, 6–8 o‘z raqamicha, 9 sanalmaydi. 108 dan oshgan chiqadi, roppa-rosa 108 bo‘lsa 0 ga tushadi.')));
 }
 function scores() {
@@ -235,16 +247,16 @@ function scores() {
 }
 
 // ---------- o'yin ----------
-type GameUi = { root: HTMLElement; status: HTMLElement; sub: HTMLElement; act: HTMLButtonElement; bar: HTMLElement; bub: HTMLElement; suit: HTMLElement; pill: HTMLElement };
+type GameUi = { root: HTMLElement; status: HTMLElement; sub: HTMLElement; act: HTMLButtonElement; bar: HTMLElement; bub: HTMLElement; suit: HTMLElement; plus: HTMLElement; pill: HTMLElement };
 let gameUi: GameUi | null = null;
 let dealing = 0;
 function buildGame() {
-  lobbyUi = null;
-  const status = h('b'), sub = h('small'), bar = h('i.bar'), bub = h('div.bubble.mine'), suit = h('div.order');
+  lobbyUi = null; chat.show(true);
+  const status = h('b'), sub = h('small'), bar = h('i.bar'), bub = h('div.bubble.mine'), suit = h('div.order'), plus = h('div.plus', { role: 'status' });
   const act = h('button.btn.main.act', { onclick: () => action() }) as HTMLButtonElement;
   const pill = h('div.pill', {}, h('div.txt', {}, status, sub), act, bar);
-  const root = h('div.table', { 'data-cover': 'game' }, suit, bub, h('div.bar3', {}, micBtn(), pill, h('button.icon.big', { 'aria-label': 'Tezkor gaplar', onclick: phrases }, icon('chat'))), hand.el);
-  gameUi = { root, status, sub, act, bar, bub, suit, pill };
+  const root = h('div.table', { 'data-cover': 'game' }, suit, plus, bub, h('div.bar3', {}, micBtn(), pill, chat.button()), hand.el);
+  gameUi = { root, status, sub, act, bar, bub, suit, plus, pill };
   mount(topbar(), root); renderMic();
 }
 function action() {
@@ -260,9 +272,6 @@ hand.onBad = (card) => {
   const g = st?.game; if (!g || g.phase !== 'play') return;
   toast(g.turn !== me.id ? 'Navbatingizni kuting' : `${cardName(card)} mos kelmaydi`); sfx.bad();
 };
-function phrases() {
-  openModal('', head('Tezkor gaplar'), h('div.phr', {}, PHRASES.map((p, n) => h('button', { class: n > 5 ? 'emo' : '', onclick: () => { net.send({ t: 'say', n }); closeModal(); } }, p))));
-}
 
 function renderGame(s: State, g: Game) {
   if (!gameUi) buildGame();
@@ -273,27 +282,31 @@ function renderGame(s: State, g: Game) {
   hand.el.classList.toggle('mine', mine);
   u.pill.classList.toggle('mine', mine);
   u.act.hidden = !mine || locked;
-  u.act.textContent = g.drawn ? 'Menda yo‘q' : 'Karta olish';
+  u.act.textContent = g.pending ? `${g.pending} ta olish` : g.drawn ? 'Menda yo‘q' : 'Karta olish';
   u.act.classList.toggle('soft', g.playable.length > 0);
-  u.status.textContent = !my ? 'Tomosha qilyapsiz' : my.out ? 'Siz o‘yindan chiqdingiz' : mine ? (g.cover ? (g.cover === '8' ? '8 ni yoping' : 'Tuzni yoping') : 'Navbat sizda') : g.phase === 'play' ? `${name(g.turn)} o‘ynayapti` : 'Raund tugadi';
-  u.sub.textContent = !my ? 'Keyingi raunddan qo‘shilasiz' : mine && !g.playable.length ? 'Mos karta yo‘q' : `Ochkongiz: ${my.score}`;
+  u.status.textContent = !my ? 'Tomosha qilyapsiz' : my.out ? 'Siz o‘yindan chiqdingiz' : my.place && g.phase === 'play' ? `Siz ${my.place}-bo‘lib chiqdingiz` : mine ? (g.pending ? `Sizga +${g.pending} keldi` : g.cover ? (g.cover === '8' ? '8 ni yoping' : 'Tuzni yoping') : 'Navbat sizda') : g.phase === 'play' ? `${name(g.turn)} o‘ynayapti` : 'Raund tugadi';
+  u.sub.textContent = !my ? 'Keyingi raunddan qo‘shilasiz' : my.place && g.phase === 'play' ? `${name(g.turn)} o‘ynayapti` : mine && g.pending ? 'Tashlang yoki oling' : mine && !g.playable.length ? 'Mos karta yo‘q' : `Ochkongiz: ${my.score}`;
+  if (g.pending && u.plus.textContent !== `+${g.pending}`) { u.plus.classList.remove('show'); void u.plus.offsetWidth; }
+  if (g.pending) u.plus.textContent = `+${g.pending}`; else u.plus.textContent = '';
+  u.plus.classList.toggle('show', g.pending > 0);
   const ordered = g.top?.slice(1) === 'Q' && g.phase === 'play';
   u.suit.classList.toggle('show', ordered);
-  if (ordered) u.suit.replaceChildren('Buyurilgan mast', suitIcon(g.suit));
+  if (ordered) u.suit.replaceChildren(h('span', {}, 'Buyurilgan '), 'mast', suitIcon(g.suit));
 }
 
 let resultShown = '';
 function showResult(s: State, g: Game) {
   const key = g.phase + g.round;
   if (resultShown === key || !g.results) return;
-  const end = g.phase === 'gameEnd', win = g.results.find((r) => !r.hand.length);
+  const end = g.phase === 'gameEnd', last = g.results.find((r) => !g.players.find((p) => p.id === r.id)?.place);
+  const place = (id: string) => g.players.find((p) => p.id === id)?.place ?? 0;
   const bar = h('i.bar');
   const again = end
     ? s.host === me.id ? h('div.row', {}, h('button.btn', { onclick: () => net.send({ t: 'lobby' }) }, 'Xonaga qaytish'), h('button.btn.main', { onclick: () => net.send({ t: 'start' }) }, 'Yana o‘ynash')) : h('p.note', {}, `${name(s.host)} yangi o‘yin boshlashini kutyapmiz`)
     : h('button.btn.main.wide.timed', { onclick: () => net.send({ t: 'next' }) }, 'Keyingi raund', bar);
-  openModal('result', h('h2', {}, end ? (g.winner === me.id ? 'Siz yutdingiz!' : `${name(g.winner)} yutdi!`) : win ? (win.id === me.id ? 'Birinchi bo‘lib tugatdingiz' : `${name(win.id)} birinchi tugatdi`) : 'Raund tugadi'),
+  openModal('result', h('div.mhead', {}, h('h2', {}, end ? (g.winner === me.id ? 'Siz yutdingiz!' : `${name(g.winner)} yutdi!`) : last ? (last.id === me.id ? 'Siz oxirida qoldingiz' : `${name(last.id)} oxirida qoldi`) : 'Raund tugadi'), chat.button()),
     h('ul.res', {}, [...g.results].sort((a, b) => a.total - b.total).map((r) => h('li', { class: r.out ? 'gone' : r.id === me.id ? 'me' : '' },
-      h('div.who', {}, h('b', {}, name(r.id)), h('small', {}, r.out ? 'o‘yindan chiqdi' : r.reset ? 'roppa-rosa 108, hisob 0 ga tushdi' : r.add ? `+${r.add}` : 'ochko yo‘q')),
+      h('div.who', {}, h('b', {}, name(r.id)), h('small', {}, r.out ? 'o‘yindan chiqdi' : r.reset ? 'roppa-rosa 108, hisob 0 ga tushdi' : r.add ? `+${r.add}` : place(r.id) ? `${place(r.id)}-bo‘lib chiqdi` : 'ochko yo‘q')),
       h('div.mini', {}, r.hand.map((c) => cardEl(c))), h('strong', {}, r.total)))), again);
   modal.dataset.lock = '1'; resultShown = key;
   if (!end && s.left) bar.animate([{ transform: `scaleX(${s.left / 20000})` }, { transform: 'scaleX(0)' }], { duration: s.left, fill: 'both' });
@@ -333,7 +346,7 @@ function animate(events: Ev[], g: Game, s: State) {
   for (const e of events) {
     const who = name(e.id), mine = e.id === me.id;
     if (e.t === 'deal') {
-      closeModal(); dealing = performance.now() + 1500; sfx.shuffle();
+      chat.reset(); closeModal(); dealing = performance.now() + 1500; sfx.shuffle();
       stage.deal(g.players.filter((p) => !p.out).map((p) => p.id), s.options.handSize, sfx.slide);
       say.push(`${g.round}-raund`);
     } else if (e.t === 'play') {
@@ -342,12 +355,14 @@ function animate(events: Ev[], g: Game, s: State) {
     } else if (e.t === 'draw') { stage.draw(e.id!, 1); setTimeout(sfx.slide, 200); }
     else if (e.t === 'penalty') {
       stage.draw(e.id!, e.n!, 0.55, sfx.slide);
+      bubble(e.id!, `+${e.n}`);
       say.push(mine ? `Siz ${e.n} ta karta oldingiz` : `${who} ${e.n} ta karta oldi`);
       if (mine) navigator.vibrate?.([40, 60, 40]); else if (e.n! > 1) setTimeout(() => stage.character(e.id!)?.gesture('shrug'), 1500);
     } else if (e.t === 'pass') bubble(e.id!, 'Menda yo‘q');
     else if (e.t === 'skip') say.push(mine ? 'Sizning navbatingiz o‘tib ketdi' : `${who} navbati o‘tdi`);
+    else if (e.t === 'finish') { say.push(mine ? `Siz ${e.place}-bo‘lib chiqdingiz` : `${who} ${e.place}-bo‘lib chiqdi`); const c = stage.character(e.id!); if (c) c.smile = 1; if (mine) setTimeout(sfx.win, 600); }
     else if (e.t === 'reshuffle') { sfx.shuffle(); say.push('Koloda qayta aralashtirildi'); }
-    else if (e.t === 'roundEnd') setTimeout(() => (e.winner === me.id ? sfx.win() : sfx.lose()), 900);
+    else if (e.t === 'roundEnd') { if (e.loser === me.id) setTimeout(sfx.lose, 900); }
     else if (e.t === 'gameEnd') { const c = stage.character(e.winner!); if (c) c.smile = 1; }
   }
   const lead = events.find((e) => e.t === 'play');

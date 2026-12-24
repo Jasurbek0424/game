@@ -7,7 +7,7 @@ const GAMES = { 108: game108 };
 
 const BOT_NAMES = ['Botir', 'Gulnora', 'Sardor', 'Malika', 'Jahongir', 'Nodira'];
 export const AVATARS = ['m1', 'm2', 'm3', 'm4', 'm5', 'm6', 'f1', 'f2', 'f3', 'f4'];
-const PHRASES = 12;
+const CHAT_LEN = 120, CHAT_KEEP = 100;
 const AWAY_MS = 12_000; // uzilgan o'yinchini shuncha kutamiz
 const NEXT_ROUND_MS = 20_000;
 
@@ -25,6 +25,7 @@ export class Room {
     this.seq = 0;
     this.emptySince = Date.now();
     this.nextNum = 1;
+    this.chat = []; // shu raunddagi xabarlar: {id, name, avatar, text}
   }
 
   get online() { return this.members.filter((m) => m.ws); }
@@ -54,6 +55,7 @@ export class Room {
     if (!this.host || !this.members.find((x) => x.id === this.host)?.ws) this.host = m.id;
     this.emptySince = null;
     this.send(m, { t: 'welcome', you: m.id, token: m.token, code: this.code, cid: m.cid });
+    this.send(m, { t: 'chats', list: this.chat });
     this.push([{ t: 'joined', id: m.id }]);
     this.schedule();
     return { member: m };
@@ -123,9 +125,20 @@ export class Room {
       case 'mic':
         m.mic = !!msg.on;
         return this.push([]);
-      case 'say':
-        if (Number.isInteger(msg.n) && msg.n >= 0 && msg.n < PHRASES) this.all({ t: 'say', id: m.id, n: msg.n });
-        return;
+      case 'chat': {
+        if (typeof msg.text !== 'string') return;
+        // boshqaruv va matn yo'nalishini buzadigan belgilarsiz
+        const text = [...msg.text.slice(0, 1000).replace(/[\p{Cc}\u202a-\u202e\u2066-\u2069]+/gu, ' ').trim()].slice(0, CHAT_LEN).join('');
+        if (!text) return;
+        const now = Date.now();
+        m.chatAt = (m.chatAt ?? []).filter((t) => now - t < 8000);
+        if (m.chatAt.length >= 6) return err('Juda tez yozyapsiz, biroz kuting');
+        m.chatAt.push(now);
+        const c = { id: m.id, name: m.name, avatar: m.avatar, text };
+        this.chat.push(c);
+        if (this.chat.length > CHAT_KEEP) this.chat.shift();
+        return this.all({ t: 'chat', ...c });
+      }
       case 'rtc': {
         const to = this.members.find((x) => x.cid === msg.to && x.ws);
         if (to) this.send(to, { t: 'rtc', from: m.cid, data: msg.data });
@@ -156,11 +169,13 @@ export class Room {
     for (const m of [...this.members]) if (!m.bot && !m.ws) this.remove(m.id);
     if (this.members.length < this.G.meta.minPlayers) return err('Kamida 2 kishi kerak');
     for (const m of this.members) m.pending = false;
+    this.chat = [];
     this.game = this.G.createGame(this.members.map((m) => m.id), this.options, () => crypto.randomInt(2 ** 32) / 2 ** 32);
     this.after(this.G.startRound(this.game));
   }
 
   nextRound() {
+    this.chat = [];
     for (const m of this.members) if (m.pending) { this.G.addPlayer(this.game, m.id); m.pending = false; }
     this.after(this.G.startRound(this.game));
   }

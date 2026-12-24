@@ -44,6 +44,7 @@ client/src/character.ts  odamlar: animatsiya, qo'l IK, lab harakati
 client/src/interior.ts   xona, stol, choynak
 client/src/voice.ts      ovoz: WebRTC, ulanmasa server orqali
 client/src/hand.ts       qo'ldagi kartalar, barmoq harakatlari
+client/src/chat.ts       yozma chat, har raundda tozalanadi
 client/src/main.ts       ekranlar
 test/                 qoida va tarmoq testlari (npm test)
 ```

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import WebSocket from 'ws';
+import { Room } from '../server/room.js';
 
 const PORT = 3999;
 function client(msg) {
@@ -59,6 +60,40 @@ test('ikki o‘yinchi: sinxron, yashirin kartalar, qayta ulanish, ovoz', async (
     a.ws.send(Buffer.from([1, 2, 3]));
     await until(() => b.bin.length);
     assert.deepEqual([...b.bin[0].subarray(1)], [1, 2, 3]);
+    // yozma chat: hammaga boradi, qayta ulanganda tiklanadi, tozalanadi va tez yozish cheklanadi
+    a.send({ t: 'chat', text: '  Salom\n<b>do‘stlar</b>  ' });
+    await until(() => a.chat && b.chat);
+    assert.deepEqual([b.chat.id, b.chat.name, b.chat.text], [a.welcome.you, 'Ali', 'Salom <b>do‘stlar</b>']);
+    for (const text of ['   ', 5, null]) a.send({ t: 'chat', text });
+    b.ws.close();
+    b = client({ name: 'Vali', avatar: 'f1', code, token });
+    await until(() => b.chats && b.state);
+    assert.equal(b.chats.list.length, 1);
+    a.error = null;
+    b.chat = null;
+    a.send({ t: 'chat', text: 'x'.repeat(500) });
+    await until(() => b.chat);
+    assert.equal(b.chat.text.length, 120);
+    for (let i = 0; i < 6; i++) a.send({ t: 'chat', text: 'tez' });
+    await until(() => a.error);
     a.ws.close(); b.ws.close();
   } finally { srv.kill(); }
+});
+
+test('chat har raund boshida tozalanadi', () => {
+  const sock = () => ({ readyState: 1, bufferedAmount: 0, send() {}, close() {} });
+  const r = new Room('TEST');
+  const a = r.join(sock(), { name: 'Ali', avatar: 'm1' }).member;
+  r.join(sock(), { name: 'Vali', avatar: 'm2' });
+  try {
+    r.handle(a, { t: 'chat', text: 'xonada' });
+    assert.equal(r.chat.length, 1);
+    r.handle(a, { t: 'start' });
+    assert.equal(r.chat.length, 0);
+    r.handle(a, { t: 'chat', text: 'raundda' });
+    r.game.phase = 'roundEnd';
+    r.handle(a, { t: 'next' });
+    assert.equal(r.game.round, 2);
+    assert.equal(r.chat.length, 0);
+  } finally { r.dispose(); }
 });

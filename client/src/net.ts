@@ -2,16 +2,17 @@ export type Member = { id: string; name: string; avatar: string; bot: boolean; o
 export type Result = { id: string; hand: string[]; add: number; total: number; reset: boolean; out: boolean };
 export type Game = {
   phase: 'play' | 'roundEnd' | 'gameEnd'; round: number; turn: string | null; top: string | null; discardCount: number; suit: string; deck: number;
-  cover: '8' | 'A' | null; drawn: boolean; hand: string[]; playable: string[];
-  players: { id: string; count: number; score: number; out: boolean }[]; results: Result[] | null; winner: string | null;
+  cover: '8' | 'A' | null; drawn: boolean; pending: number; hand: string[]; playable: string[];
+  players: { id: string; count: number; score: number; out: boolean; place: number }[]; results: Result[] | null; winner: string | null;
 };
-export type Ev = { t: string; id?: string; card?: string; suit?: string; n?: number; rank?: string; winner?: string; round?: number };
+export type Ev = { t: string; id?: string; card?: string; suit?: string; n?: number; rank?: string; winner?: string; loser?: string; place?: number; round?: number };
+export type ChatMsg = { id: string; name: string; avatar: string; text: string };
 export type Options = { handSize: number; penaltySkips: boolean; kingOfSpades: boolean; turnTime: number };
 export type State = { seq: number; code: string; host: string; options: Options; left: number | null; members: Member[]; game: Game | null; events: Ev[] };
 
 type Handlers = {
   state(s: State): void; welcome(m: { you: string; token: string; code: string; cid: string }): void; error(e: string): void;
-  refused(e: string, gone: boolean): void; say(id: string, n: number): void; rtc(from: string, data: object): void; audio(b: ArrayBuffer): void; link(up: boolean): void; kicked(): void;
+  refused(e: string, gone: boolean): void; chat(m: ChatMsg): void; chats(list: ChatMsg[]): void; rtc(from: string, data: object): void; audio(b: ArrayBuffer): void; link(up: boolean): void; kicked(): void;
 };
 
 export class Net {
@@ -45,7 +46,8 @@ export class Net {
       else if (m.t === 'state') this.h.state(m);
       else if (m.t === 'error') this.h.error(m.error);
       else if (m.t === 'refused') { this.join = null; this.h.refused(m.error, !!m.gone); }
-      else if (m.t === 'say') this.h.say(m.id, m.n);
+      else if (m.t === 'chat') this.h.chat(m);
+      else if (m.t === 'chats') this.h.chats(m.list);
       else if (m.t === 'rtc') this.h.rtc(m.from, m.data);
     };
     ws.onclose = (e) => {
