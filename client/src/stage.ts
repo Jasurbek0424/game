@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { Character } from './character';
+import { cell, isUno } from './dom';
 import { buildRoom, buildTable, buildTea, chairMesh, TABLE_Y } from './interior';
 
-const SUITS = 'SHDC', RANKS = ['6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A'];
 const CW = 0.066, CH = CW * 1.4;
 const PILE = 2.35; // stoldagi karta kattaligi: telefonda o'qilishi uchun
 
@@ -11,14 +11,14 @@ export type Seat = { id: string; avatar: string };
 type Player = { id: string; avatar: string; seat: THREE.Group; ch?: Character; dead?: boolean; count: number };
 type Fly = { mesh: THREE.Object3D; from: THREE.Vector3; to: THREE.Vector3; q0: THREE.Quaternion; q1: THREE.Quaternion; s0: number; s1: number; t: number; dur: number; arc: number; done?: () => void };
 
-function cardGeometry(col: number, row: number) {
+function cardGeometry({ col, row, cols, rows }: ReturnType<typeof cell>) {
   const r = 0.0045, w = CW / 2, h = CH / 2;
   const s = new THREE.Shape();
   s.moveTo(-w + r, -h); s.lineTo(w - r, -h); s.absarc(w - r, -h + r, r, -Math.PI / 2, 0); s.lineTo(w, h - r); s.absarc(w - r, h - r, r, 0, Math.PI / 2);
   s.lineTo(-w + r, h); s.absarc(-w + r, h - r, r, Math.PI / 2, Math.PI); s.lineTo(-w, -h + r); s.absarc(-w + r, -h + r, r, Math.PI, Math.PI * 1.5);
   const g = new THREE.ShapeGeometry(s, 4);
   const p = g.attributes.position, uv = g.attributes.uv;
-  for (let i = 0; i < p.count; i++) uv.setXY(i, (col + 0.004 + ((p.getX(i) + w) / CW) * 0.992) / 10, 1 - (row + 0.004 + (1 - (p.getY(i) + h) / CH) * 0.992) / 4);
+  for (let i = 0; i < p.count; i++) uv.setXY(i, (col + 0.004 + ((p.getX(i) + w) / CW) * 0.992) / cols, 1 - (row + 0.004 + (1 - (p.getY(i) + h) / CH) * 0.992) / rows);
   return g;
 }
 
@@ -37,7 +37,9 @@ export class Stage {
   private players = new Map<string, Player>();
   private order: string[] = [];
   private mat!: THREE.MeshStandardMaterial;
-  private backGeo = cardGeometry(9, 0);
+  private unoMat: THREE.MeshStandardMaterial | null = null;
+  private thick = 0.00032;
+  private backGeo = cardGeometry({ col: 9, row: 0, cols: 10, rows: 4 });
   private geos = new Map<string, THREE.BufferGeometry>();
   private pile = new THREE.Group();
   private deck!: THREE.Group;
@@ -67,9 +69,7 @@ export class Stage {
     buildRoom(this.scene);
     this.scene.add(this.table, this.tea, this.pile);
 
-    const tex = new THREE.TextureLoader().load('/cards.webp');
-    tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
-    this.mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.45, side: THREE.DoubleSide, envMapIntensity: 0.5 });
+    this.mat = this.cardMat('/cards.webp');
 
     this.deck = new THREE.Group();
     this.deckBody = new THREE.Mesh(new THREE.BoxGeometry(CW * 0.985, CH * 0.985, 1), new THREE.MeshStandardMaterial({ color: 0xe9e4d8, roughness: 0.8 }));
@@ -86,9 +86,21 @@ export class Stage {
     this.renderer.setAnimationLoop(this.tick);
   }
 
+  private cardMat(url: string) {
+    const tex = new THREE.TextureLoader().load(url);
+    tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
+    return new THREE.MeshStandardMaterial({ map: tex, roughness: 0.45, side: THREE.DoubleSide, envMapIntensity: 0.5 });
+  }
+  /** UNO rasmlari faqat kerak bo'lganda yuklanadi. Koloda 108 ta karta, shuning uchun yupqaroq */
+  setKind(kind: string) {
+    if (kind === 'uno' && !this.unoMat) { this.unoMat = this.cardMat('/uno.webp'); this.unoMat.color.setScalar(0.6); } // chiroq ostida ranglar oqarib ketmasin
+    this.thick = kind === 'uno' ? 0.00014 : 0.00032;
+  }
+  private face(card: string) { return new THREE.Mesh(this.geo(card), isUno(card) && this.unoMat ? this.unoMat : this.mat); }
+
   private geo(card: string) {
     let g = this.geos.get(card);
-    if (!g) this.geos.set(card, (g = cardGeometry(RANKS.indexOf(card.slice(1)), SUITS.indexOf(card[0]))));
+    if (!g) this.geos.set(card, (g = cardGeometry(cell(card))));
     return g;
   }
 
@@ -156,7 +168,7 @@ export class Stage {
 
   setTable(top: string | null, discardCount: number, deckCount: number) {
     this.deck.visible = deckCount > 0;
-    const th = Math.max(0.0004, deckCount * 0.00032);
+    const th = Math.max(0.0004, deckCount * this.thick);
     this.deckBody.scale.z = th; this.deckBody.position.z = th / 2;
     this.deck.getObjectByName('top')!.position.z = th + 0.0003;
     this.deck.position.copy(this.deckPos);
@@ -167,7 +179,7 @@ export class Stage {
 
   private pileSpot() { return { rot: (Math.random() - 0.5) * 0.5, x: (Math.random() - 0.5) * 0.025, z: (Math.random() - 0.5) * 0.025 }; }
   private drop(card: string, spot = this.pileSpot()) {
-    const m = new THREE.Mesh(this.geo(card), this.mat);
+    const m = this.face(card);
     m.scale.setScalar(PILE); m.receiveShadow = true;
     m.rotation.set(-Math.PI / 2, 0, spot.rot);
     m.position.copy(this.pilePos).add(new THREE.Vector3(spot.x, 0, spot.z));
@@ -185,7 +197,7 @@ export class Stage {
   play(id: string, card: string, done?: () => void) {
     const spot = this.pileSpot();
     this.players.get(id)?.ch?.reachFor(this.pilePos);
-    const mesh = new THREE.Mesh(this.geo(card), this.mat); mesh.castShadow = true; mesh.userData.card = card;
+    const mesh = this.face(card); mesh.castShadow = true; mesh.userData.card = card;
     this.pileTop = card;
     const from = this.origin(id), q0 = new THREE.Quaternion().setFromEuler(new THREE.Euler(id === this.me ? -0.7 : 0.5, id === this.me ? 0 : Math.PI, 0.4));
     this.fly({ mesh, from, to: this.pilePos.clone().add(new THREE.Vector3(spot.x, 0.01, spot.z)), q0, q1: new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, spot.rot)), s0: 1.5, s1: PILE, dur: 0.5, arc: 0.1, done: () => { this.drop(card, spot); done?.(); } }, id === this.me ? 0 : 0.22);

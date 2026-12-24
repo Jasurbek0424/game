@@ -1,9 +1,12 @@
 import crypto from 'node:crypto';
 import * as game108 from './games/108.js';
+import * as uno from './games/uno.js';
 
-// Yangi o'yin (masalan UNO) shu ro'yxatga bir xil interfeys bilan qo'shiladi:
+// Yangi o'yin shu ro'yxatga bir xil interfeys bilan qo'shiladi:
 // meta, defaultOptions, cleanOptions, createGame, startRound, act, autoMove, view, addPlayer, current
-const GAMES = { 108: game108 };
+const GAMES = { 108: game108, uno };
+// navbatsiz ham bo'ladigan hodisalar, o'ylash vaqtini yangilamaydi
+const SIDE = ['joined', 'left', 'uno', 'caught', 'reshuffle'];
 
 const BOT_NAMES = ['Botir', 'Gulnora', 'Sardor', 'Malika', 'Jahongir', 'Nodira'];
 export const AVATARS = ['m1', 'm2', 'm3', 'm4', 'm5', 'm6', 'f1', 'f2', 'f3', 'f4'];
@@ -17,6 +20,7 @@ export class Room {
     this.onEmpty = onEmpty;
     this.G = GAMES['108'];
     this.options = { ...this.G.defaultOptions, turnTime: 45 };
+    this.saved = {}; // boshqa o'yinga o'tilganda avvalgisining sozlamalari
     this.members = []; // {id, token, name, avatar, bot, ws, mic, num}
     this.host = null;
     this.game = null;
@@ -100,6 +104,15 @@ export class Room {
       case 'lobby':
         if (isHost && this.game?.phase === 'gameEnd') { this.game = null; this.push([]); this.schedule(); }
         return;
+      case 'game': {
+        if (!isHost || (this.game && this.game.phase !== 'gameEnd') || !Object.hasOwn(GAMES, msg.id) || msg.id === this.G.meta.id) return;
+        this.saved[this.G.meta.id] = this.options;
+        this.game = null;
+        this.G = GAMES[msg.id];
+        this.options = { ...(this.saved[msg.id] ?? this.G.defaultOptions), turnTime: this.options.turnTime };
+        this.push([]);
+        return this.schedule();
+      }
       case 'options':
         if (!isHost) return;
         this.options = {
@@ -218,7 +231,7 @@ export class Room {
   push(events) {
     const g = this.game;
     if (events.length && g?.phase === 'play') {
-      if (!events.every((e) => e.t === 'joined' || e.t === 'left'))
+      if (!events.every((e) => SIDE.includes(e.t)))
         this.deadline = this.options.turnTime ? Date.now() + this.options.turnTime * 1000 + (events.some((e) => e.t === 'deal') ? 2600 : 0) : null;
     } else if (events.some((e) => e.t === 'roundEnd')) this.deadline = Date.now() + NEXT_ROUND_MS;
     this.seq++;
@@ -227,7 +240,7 @@ export class Room {
 
   state(m, events) {
     return {
-      t: 'state', seq: this.seq, code: this.code, host: this.host, options: this.options,
+      t: 'state', kind: this.G.meta.id, seq: this.seq, code: this.code, host: this.host, options: this.options,
       left: this.deadline ? Math.max(0, this.deadline - Date.now()) : null,
       members: this.members.map((x) => ({
         id: x.id, name: x.name, avatar: x.avatar, bot: !!x.bot, online: x.bot || !!x.ws,

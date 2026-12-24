@@ -48,7 +48,17 @@ export function suitIcon(s: string) {
   return v;
 }
 const RANKS = ['6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A'];
-export const cardStyle = (c: string) => `background-position:${(RANKS.indexOf(c.slice(1)) / 9) * 100}% ${('SHDC'.indexOf(c[0]) / 3) * 100}%`;
+export const UNO_COLOR: Record<string, string> = { R: 'qizil', Y: 'sariq', G: 'yashil', B: 'ko‘k' };
+/** UNO kartasi: rang + qiymat + nusxa raqami ('R71', 'WF2'), rang harflari 108 mastlariga to'g'ri kelmaydi */
+export const isUno = (c: string) => 'RYGBW'.includes(c[0]);
+export const colorChip = (c: string) => h(`i.chip.${c}`, { role: 'img', 'aria-label': UNO_COLOR[c] });
+/** Kartaning rasm varag'idagi o'rni: cards.webp 10x4, uno.webp 13x5 */
+export function cell(c: string) {
+  if (!isUno(c)) return { col: RANKS.indexOf(c.slice(1)), row: 'SHDC'.indexOf(c[0]), cols: 10, rows: 4 };
+  return { col: c[0] === 'W' ? 'WF'.indexOf(c[1]) : '0123456789SRD'.indexOf(c[1]), row: 'RYGBW'.indexOf(c[0]), cols: 13, rows: 5 };
+}
+export const cardStyle = (c: string) => { const p = cell(c); return `background-position:${(p.col / (p.cols - 1)) * 100}% ${(p.row / (p.rows - 1)) * 100}%`; };
 const RN: Record<string, string> = { J: 'valet', Q: 'dama', K: 'qirol', A: 'tuz' };
-export const cardName = (c: string) => `${SUIT_NAME[c[0]]} ${RN[c.slice(1)] ?? c.slice(1)}`;
-export const cardEl = (c: string, tag = 'div') => h(`${tag}.card`, { style: cardStyle(c), 'aria-label': cardName(c) });
+const UN: Record<string, string> = { S: 'o‘tkazish', R: 'yo‘nalish', D: '+2' };
+export const cardName = (c: string) => isUno(c) ? (c[0] === 'W' ? (c[1] === 'F' ? '+4' : 'rang tanlash') : `${UNO_COLOR[c[0]]} ${UN[c[1]] ?? c[1]}`) : `${SUIT_NAME[c[0]]} ${RN[c.slice(1)] ?? c.slice(1)}`;
+export const cardEl = (c: string, tag = 'div') => h(`${tag}.card${isUno(c) ? '.uno' : ''}`, { style: cardStyle(c), 'aria-label': cardName(c) });

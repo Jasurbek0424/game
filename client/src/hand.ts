@@ -1,7 +1,6 @@
-import { cardEl, h } from './dom';
+import { cardEl, cell, h, isUno } from './dom';
 
-const RANKS = ['6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A'];
-const order = (c: string) => 'SHCD'.indexOf(c[0]) * 10 + RANKS.indexOf(c.slice(1));
+const order = (c: string) => (isUno(c) ? cell(c).row : 'SHCD'.indexOf(c[0])) * 20 + cell(c).col;
 
 /** Pastdagi qo'l: ustidan barmoq yurgizsa karta ko'tariladi, ikkinchi tegish yoki tepaga surish tashlaydi */
 export class Hand {

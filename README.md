@@ -1,6 +1,6 @@
-# 108
+# 108 va UNO
 
-Do'stlar bilan telefonda o'ynaladigan 108: 2–6 kishi, 3D stol, ovozli aloqa.
+Do'stlar bilan telefonda o'ynaladigan 108 va UNO: 2–6 kishi, 3D stol, ovozli aloqa.
 
 ## Ishga tushirish
 
@@ -37,6 +37,7 @@ Chiqqan `https://….trycloudflare.com` manzilini telefonda oching, xona yaratin
 
 ```
 server/games/108.js   qoidalar: sof funksiyalar, tarmoqsiz
+server/games/uno.js   UNO qoidalari, xuddi shu interfeys
 server/room.js        xona, navbat vaqti, botlar, qayta ulanish
 server/index.js       HTTP + WebSocket
 client/src/stage.ts      kamera, stol, karta animatsiyalari
@@ -46,11 +47,16 @@ client/src/voice.ts      ovoz: WebRTC, ulanmasa server orqali
 client/src/hand.ts       qo'ldagi kartalar, barmoq harakatlari
 client/src/chat.ts       yozma chat, har raundda tozalanadi
 client/src/main.ts       ekranlar
+tools/uno-cards.html  public/uno.webp ni chizadigan sahifa
 test/                 qoida va tarmoq testlari (npm test)
 ```
 
 Barcha qarorlarni server qiladi. Har o'yinchiga faqat o'z kartalari yuboriladi.
 
-## Yangi o'yin (UNO) qo'shish
+## UNO
 
-`server/games/uno.js` da 108 bilan bir xil funksiyalarni yozing (`meta`, `defaultOptions`, `cleanOptions`, `createGame`, `startRound`, `act`, `autoMove`, `view`, `addPlayer`, `current`) va `server/room.js` dagi `GAMES` ga qo'shing. Xona, ovoz, personajlar va kamera o'zgarmaydi. Klientda karta rasmlari (`stage.ts`, `dom.ts`), rang tanlash oynasi va lobbida o'yin tanlash kerak bo'ladi.
+Xona egasi lobbida 108 yoki UNO ni tanlaydi, har birining sozlamasi alohida. Standart qoidalardan farqlari: +2 va +4 ni ustiga tashlab o'tkazsa bo'ladi (sozlamada o'chiriladi), +4 ga e'tiroz bildirish yo'q (server noto'g'ri +4 ni o'zi qabul qilmaydi), birinchi ochilgan karta doim raqam.
+
+## Yangi o'yin qo'shish
+
+`server/games/` da 108 bilan bir xil funksiyalarni yozing (`meta`, `defaultOptions`, `cleanOptions`, `createGame`, `startRound`, `act`, `autoMove`, `view`, `addPlayer`, `current`) va `server/room.js` dagi `GAMES` ga qo'shing. Klientda karta rasmining o'rni (`dom.ts` dagi `cell`), lobbi va qoidalar matni (`main.ts`) kerak bo'ladi.

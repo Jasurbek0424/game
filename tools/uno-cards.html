@@ -1,0 +1,60 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>public/uno.webp yasagich</title>
+<!-- Shu papkada:
+     msedge --headless --allow-file-access-from-files --virtual-time-budget=5000 --dump-dom <shu fayl>
+     natijadagi data:image/webp;base64 qatori public/uno.webp bo'ladi.
+     13 ustun: 0-9, S, R, D. 4 qator: R, Y, G, B. 5-qator: WW, WF. -->
+<style>@font-face { font-family: Onest; font-weight: 100 900; src: url(../node_modules/@fontsource-variable/onest/files/onest-latin-wght-normal.woff2); }</style>
+<pre id="out"></pre>
+<script type="module">
+const W = 240, H = 336, IVORY = '#f8f4ea', INK = '#17191d';
+const COLORS = [['#c8253a', '#a5182b', IVORY], ['#f0b429', '#a86a00', INK], ['#2f9150', '#1c6b38', IVORY], ['#2467b8', '#174c91', IVORY]]; // maydon, to'q rang, burchak yozuvi
+const cv = document.createElement('canvas'); cv.width = W * 13; cv.height = H * 5;
+const c = cv.getContext('2d');
+await document.fonts.load('800 60px Onest');
+
+const box = (x, y, w, h, r, fill) => { c.fillStyle = fill; c.beginPath(); c.roundRect(x, y, w, h, r); c.fill(); };
+const rhomb = (w, h, fill) => { c.fillStyle = fill; c.beginPath(); c.moveTo(0, -h); c.lineTo(w, 0); c.lineTo(0, h); c.lineTo(-w, 0); c.closePath(); c.fill(); };
+function text(s, size, fill) {
+  c.font = `800 ${size}px Onest`; c.textAlign = 'center'; c.textBaseline = 'alphabetic'; c.fillStyle = fill;
+  const m = c.measureText(s), y = (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2;
+  c.fillText(s, 0, y);
+  if (s === '6' || s === '9') c.fillRect(-size * 0.24, y + size * 0.1, size * 0.48, size * 0.085); // ag'darilganda adashmaslik uchun
+}
+function skip(r, col) {
+  c.strokeStyle = col; c.lineWidth = r * 0.3; c.lineCap = 'butt';
+  c.beginPath(); c.arc(0, 0, r * 0.85, 0, 7); c.stroke();
+  c.beginPath(); c.moveTo(-r * 0.6, r * 0.6); c.lineTo(r * 0.6, -r * 0.6); c.stroke();
+}
+function reverse(r, col) {
+  c.fillStyle = col;
+  for (const a of [0, Math.PI]) {
+    c.save(); c.rotate(a);
+    c.beginPath();
+    c.moveTo(-r * 0.68, -r * 0.1); c.lineTo(-r * 0.68, -r * 0.44); c.lineTo(r * 0.12, -r * 0.44); c.lineTo(r * 0.12, -r * 0.86);
+    c.lineTo(r * 0.86, -r * 0.27); c.lineTo(r * 0.12, r * 0.0 - r * 0.02); c.lineTo(r * 0.12, -r * 0.1); c.closePath(); c.fill();
+    c.restore();
+  }
+}
+const mark = (v, size, col) => v === 'S' ? skip(size * 0.44, col) : v === 'R' ? reverse(size * 0.5, col) : text(v === 'D' ? '+2' : v, v === 'D' ? size * 0.84 : size, col);
+function four(w, h) {
+  const pts = [[0, -h], [w, 0], [0, h], [-w, 0]];
+  pts.forEach((p, i) => { const q = pts[(i + 1) % 4]; c.fillStyle = COLORS[i][0]; c.beginPath(); c.moveTo(0, 0); c.lineTo(...p); c.lineTo(...q); c.closePath(); c.fill(); });
+  c.strokeStyle = IVORY; c.lineWidth = w * 0.07; c.beginPath(); c.moveTo(0, -h); c.lineTo(0, h); c.moveTo(-w, 0); c.lineTo(w, 0); c.stroke();
+}
+function card(col, row, field, center, corner) {
+  c.save(); c.translate(col * W, row * H);
+  box(0.5, 0.5, W - 1, H - 1, 17, '#b9b3a4'); box(2, 2, W - 4, H - 4, 16, IVORY); box(12, 12, W - 24, H - 24, 10, field);
+  c.translate(W / 2, H / 2);
+  c.save(); center(); c.restore();
+  for (const a of [0, Math.PI]) { c.save(); c.rotate(a); c.translate(-W / 2 + 45, -H / 2 + 48); corner(); c.restore(); }
+  c.restore();
+}
+COLORS.forEach(([field, dark, ink], row) => [...'0123456789SRD'].forEach((v, col) => card(col, row, field,
+  () => { rhomb(98, 132, dark); rhomb(88, 119, IVORY); mark(v, 104, dark); },
+  () => mark(v, 54, ink))));
+card(0, 4, INK, () => { rhomb(98, 132, IVORY); four(88, 119); }, () => four(20, 27));
+card(1, 4, INK, () => { rhomb(98, 132, IVORY); four(88, 119); box(-51, -37, 102, 74, 14, IVORY); text('+4', 66, INK); }, () => text('+4', 45, IVORY));
+document.getElementById('out').textContent = cv.toDataURL('image/webp', 0.9);
+</script>
