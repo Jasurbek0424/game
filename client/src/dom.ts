@@ -1,0 +1,53 @@
+type Child = Node | string | number | null | undefined | false;
+type Props = Record<string, unknown>;
+/** Kichik element yasagich: matn doim textContent orqali tushadi, HTML sifatida emas */
+export function h(tag: string, props: Props = {}, ...kids: (Child | Child[])[]): HTMLElement {
+  const [name, ...cls] = tag.split('.');
+  const e = document.createElement(name || 'div');
+  if (cls.length) e.className = cls.join(' ');
+  for (const [k, v] of Object.entries(props)) {
+    if (v == null || v === false) continue;
+    if (k.startsWith('on')) e.addEventListener(k.slice(2), v as EventListener);
+    else if (k === 'class') e.className += ' ' + v;
+    else if (k === 'style') e.style.cssText = String(v);
+    else if (k in e && k !== 'list') (e as unknown as Props)[k] = v;
+    else e.setAttribute(k, v === true ? '' : String(v));
+  }
+  for (const c of kids.flat()) if (c != null && c !== false) e.append(c instanceof Node ? c : String(c));
+  return e;
+}
+const PATHS: Record<string, string> = {
+  mic: 'M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3ZM5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21',
+  micoff: 'M9 9v2a3 3 0 0 0 4.6 2.5M15 11V6a3 3 0 0 0-5.7-1.3M5.5 11a6.5 6.5 0 0 0 10.2 5.3M18.5 11a6.5 6.5 0 0 1-.6 2.7M12 17.5V21M4 4l16 16',
+  chat: 'M4 5.5h16v11H10l-4.5 3.5v-3.5H4Z',
+  list: 'M5 20v-7M12 20V5M19 20v-10',
+  menu: 'M5 7h14M5 12h14M5 17h14',
+  share: 'M12 15V4M8 7.5 12 3.500l4 4M5 13v6.500h14V13',
+  close: 'M6 6l12 12M18 6 6 18',
+  sound: 'M4 9.500v5h3.500L12 18.500v-13L7.500 9.500ZM15.500 9a4 4 0 0 1 0 6M18 6.500a8 8 0 0 1 0 11',
+  mute: 'M4 9.500v5h3.500L12 18.500v-13L7.500 9.500ZM16 9.500l5 5M21 9.500l-5 5',
+};
+export function icon(n: string) {
+  const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('class', 'ic'); s.setAttribute('aria-hidden', 'true');
+  const p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); p.setAttribute('d', PATHS[n]); s.append(p);
+  return s;
+}
+const SUIT: Record<string, string> = {
+  S: 'M50 4C38 26 8 42 8 64c0 15 11 23 22 23 7 0 13-3 17-8-1 8-5 13-12 17h30c-7-4-11-9-12-17 4 5 10 8 17 8 11 0 22-8 22-23C92 42 62 26 50 4Z',
+  H: 'M50 94C40 76 6 56 6 30 6 15 17 6 28 6c10 0 18 6 22 16C54 12 62 6 72 6c11 0 22 9 22 24 0 26-34 46-44 64Z',
+  D: 'M50 3C60 22 74 38 88 50 74 62 60 78 50 97 40 78 26 62 12 50 26 38 40 22 50 3Z',
+  C: 'M50 5c13 0 22 10 22 21 0 6-2 11-6 15 3-1 6-2 9-2 12 0 20 9 20 21S86 82 74 82c-8 0-15-4-20-11 1 11 5 20 13 25H33c8-5 12-14 13-25-5 7-12 11-20 11C14 82 5 72 5 60s8-21 20-21c3 0 6 1 9 2-4-4-6-9-6-15C28 15 37 5 50 5Z',
+};
+export const SUIT_NAME: Record<string, string> = { S: 'qarg‘a', H: 'toppon', D: 'g‘ishtin', C: 'chillak' };
+export function suitIcon(s: string) {
+  const v = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  v.setAttribute('viewBox', '0 0 100 100'); v.setAttribute('class', `suit ${s === 'H' || s === 'D' ? 'red' : 'black'}`); v.setAttribute('role', 'img'); v.setAttribute('aria-label', SUIT_NAME[s]);
+  const p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); p.setAttribute('d', SUIT[s]); v.append(p);
+  return v;
+}
+const RANKS = ['6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A'];
+export const cardStyle = (c: string) => `background-position:${(RANKS.indexOf(c.slice(1)) / 9) * 100}% ${('SHDC'.indexOf(c[0]) / 3) * 100}%`;
+const RN: Record<string, string> = { J: 'valet', Q: 'dama', K: 'qirol', A: 'tuz' };
+export const cardName = (c: string) => `${SUIT_NAME[c[0]]} ${RN[c.slice(1)] ?? c.slice(1)}`;
+export const cardEl = (c: string, tag = 'div') => h(`${tag}.card`, { style: cardStyle(c), 'aria-label': cardName(c) });

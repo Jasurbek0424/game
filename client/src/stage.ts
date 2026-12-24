@@ -1,0 +1,296 @@
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { Character } from './character';
+import { buildRoom, buildTable, buildTea, chairMesh, TABLE_Y } from './interior';
+
+const SUITS = 'SHDC', RANKS = ['6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A'];
+const CW = 0.066, CH = CW * 1.4;
+const PILE = 2.35; // stoldagi karta kattaligi: telefonda o'qilishi uchun
+
+export type Seat = { id: string; avatar: string };
+type Player = { id: string; avatar: string; seat: THREE.Group; ch?: Character; dead?: boolean; count: number };
+type Fly = { mesh: THREE.Object3D; from: THREE.Vector3; to: THREE.Vector3; q0: THREE.Quaternion; q1: THREE.Quaternion; s0: number; s1: number; t: number; dur: number; arc: number; done?: () => void };
+
+function cardGeometry(col: number, row: number) {
+  const r = 0.0045, w = CW / 2, h = CH / 2;
+  const s = new THREE.Shape();
+  s.moveTo(-w + r, -h); s.lineTo(w - r, -h); s.absarc(w - r, -h + r, r, -Math.PI / 2, 0); s.lineTo(w, h - r); s.absarc(w - r, h - r, r, 0, Math.PI / 2);
+  s.lineTo(-w + r, h); s.absarc(-w + r, h - r, r, Math.PI / 2, Math.PI); s.lineTo(-w, -h + r); s.absarc(-w + r, -h + r, r, Math.PI, Math.PI * 1.5);
+  const g = new THREE.ShapeGeometry(s, 4);
+  const p = g.attributes.position, uv = g.attributes.uv;
+  for (let i = 0; i < p.count; i++) uv.setXY(i, (col + 0.004 + ((p.getX(i) + w) / CW) * 0.992) / 10, 1 - (row + 0.004 + (1 - (p.getY(i) + h) / CH) * 0.992) / 4);
+  return g;
+}
+
+export class Stage {
+  renderer: THREE.WebGLRenderer;
+  scene = new THREE.Scene();
+  camera = new THREE.PerspectiveCamera(60, 1, 0.05, 20);
+  onPlates: (list: { id: string; x: number; y: number; visible: boolean }[]) => void = () => {};
+  onDeckTap: () => void = () => {};
+  onLoaded: () => void = () => {};
+  focus: string | null = null; // navbatdagi o'yinchi
+  speaker: string | null = null;
+  me = '';
+  private table = buildTable();
+  private tea = buildTea();
+  private players = new Map<string, Player>();
+  private order: string[] = [];
+  private mat!: THREE.MeshStandardMaterial;
+  private backGeo = cardGeometry(9, 0);
+  private geos = new Map<string, THREE.BufferGeometry>();
+  private pile = new THREE.Group();
+  private deck!: THREE.Group;
+  private deckBody!: THREE.Mesh;
+  private flies: Fly[] = [];
+  private pileTop: string | null = null;
+  private pan = 0; private panTo = 0; private autoPan = 0; private lastDrag = 0;
+  private clock = new THREE.Timer();
+  private size = { a: 0.8, b: 0.8 };
+  private bottom = 0.25;
+  private frames = 0; private slow = 0; private dpr = 1; private running = true;
+  private pilePos = new THREE.Vector3(0.105, TABLE_Y + 0.002, 0.14);
+  private deckPos = new THREE.Vector3(-0.11, TABLE_Y, 0.11);
+
+  constructor(private canvas: HTMLCanvasElement) {
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.05;
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.renderer.shadowMap.autoUpdate = false;
+    this.dpr = Math.min(devicePixelRatio, 2);
+    const pm = new THREE.PMREMGenerator(this.renderer);
+    this.scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
+    this.scene.environmentIntensity = 0.22;
+    this.scene.background = new THREE.Color(0x0c1415);
+    buildRoom(this.scene);
+    this.scene.add(this.table, this.tea, this.pile);
+
+    const tex = new THREE.TextureLoader().load('/cards.webp');
+    tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
+    this.mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.45, side: THREE.DoubleSide, envMapIntensity: 0.5 });
+
+    this.deck = new THREE.Group();
+    this.deckBody = new THREE.Mesh(new THREE.BoxGeometry(CW * 0.985, CH * 0.985, 1), new THREE.MeshStandardMaterial({ color: 0xe9e4d8, roughness: 0.8 }));
+    this.deckBody.castShadow = this.deckBody.receiveShadow = true;
+    const top = new THREE.Mesh(this.backGeo, this.mat); top.name = 'top'; top.receiveShadow = true;
+    this.deck.add(this.deckBody, top);
+    this.deck.rotation.set(-Math.PI / 2, 0, 0.12); this.deck.scale.setScalar(PILE); this.deck.visible = false;
+    this.scene.add(this.deck);
+
+    this.gestures();
+    new ResizeObserver(() => this.resize()).observe(canvas.parentElement!);
+    this.resize();
+    document.addEventListener('visibilitychange', () => { this.running = !document.hidden; if (this.running) { this.clock.reset(); this.renderer.setAnimationLoop(this.tick); } else this.renderer.setAnimationLoop(null); });
+    this.renderer.setAnimationLoop(this.tick);
+  }
+
+  private geo(card: string) {
+    let g = this.geos.get(card);
+    if (!g) this.geos.set(card, (g = cardGeometry(RANKS.indexOf(card.slice(1)), SUITS.indexOf(card[0]))));
+    return g;
+  }
+
+  /** Pastdagi panel ekranning qancha qismini yopib turibdi (0..1) */
+  setBottom(f: number) { if (Math.abs(f - this.bottom) > 0.005) { this.bottom = f; this.resize(); } }
+
+  private resize() {
+    const { clientWidth: w, clientHeight: h } = this.canvas.parentElement!;
+    if (!w || !h) return;
+    this.renderer.setPixelRatio(this.dpr);
+    this.renderer.setSize(w, h, false);
+    const free = h * (1 - this.bottom);
+    const asp = w / free;
+    this.camera.aspect = asp;
+    this.camera.fov = asp < 0.75 ? 62 : asp < 1.2 ? 52 : 42;
+    // sahna faqat ochiq qismga markazlanadi, pastini panel yopadi
+    this.camera.setViewOffset(w, free, 0, 0, w, h);
+    this.camera.updateProjectionMatrix();
+    const k = THREE.MathUtils.clamp((asp - 0.5) / 1.1, 0, 1);
+    this.size = { a: 0.66 + k * 0.36, b: 0.74 - k * 0.02 };
+    this.table.scale.set(this.size.a, 1, this.size.b);
+    this.tea.position.set(-this.size.a * 0.42, TABLE_Y, -this.size.b * 0.42);
+    this.place();
+  }
+
+  setSeats(seats: Seat[], me: string) {
+    this.me = me;
+    // men doim ekran oldidaman, qolganlar soat yo'nalishi bo'yicha
+    const i = seats.findIndex((s) => s.id === me);
+    const others = i < 0 ? seats : [...seats.slice(i + 1), ...seats.slice(0, i)];
+    for (const [id, p] of this.players) {
+      const s = others.find((x) => x.id === id);
+      if (!s || s.avatar !== p.avatar) { p.dead = true; p.ch?.dispose(); p.seat.removeFromParent(); this.players.delete(id); }
+    }
+    for (const s of others) if (!this.players.has(s.id)) {
+      const p: Player = { ...s, seat: new THREE.Group(), count: 0 };
+      p.seat.add(chairMesh());
+      this.scene.add(p.seat);
+      this.players.set(s.id, p);
+      Character.create(s.avatar, this.backGeo, this.mat).then((ch) => {
+        if (p.dead) return ch.dispose();
+        p.ch = ch; p.seat.add(ch.group); ch.setCards(p.count); this.onLoaded();
+      }).catch((e) => console.error('model', e));
+    }
+    this.order = others.map((s) => s.id);
+    this.place();
+  }
+
+  private place() {
+    const n = this.order.length, k = THREE.MathUtils.clamp((this.camera.aspect - 0.5) / 1.1, 0, 1);
+    const T = [0, 0, 0.46, 0.72, 0.88, 1.0][n] + k * [0, 0, 0.16, 0.25, 0.3, 0.3][n];
+    this.order.forEach((id, i) => {
+      const t = n > 1 ? -T + (2 * T * i) / (n - 1) : 0;
+      const s = this.players.get(id)!.seat;
+      s.position.set(Math.sin(t) * (this.size.a + 0.27), 0, -Math.cos(t) * (this.size.b + 0.27));
+      s.rotation.y = Math.atan2(-s.position.x, 0.1 - s.position.z);
+    });
+  }
+
+  character(id: string) { return this.players.get(id)?.ch; }
+
+  setCounts(counts: { id: string; count: number }[]) {
+    for (const c of counts) { const p = this.players.get(c.id); if (p) { p.count = c.count; p.ch?.setCards(c.count); } }
+  }
+
+  setTable(top: string | null, discardCount: number, deckCount: number) {
+    this.deck.visible = deckCount > 0;
+    const th = Math.max(0.0004, deckCount * 0.00032);
+    this.deckBody.scale.z = th; this.deckBody.position.z = th / 2;
+    this.deck.getObjectByName('top')!.position.z = th + 0.0003;
+    this.deck.position.copy(this.deckPos);
+    if (!top) { this.pile.clear(); this.pileTop = null; return; }
+    if (top !== this.pileTop && !this.flies.some((f) => f.mesh.userData.card === top)) this.drop(top);
+    while (this.pile.children.length > Math.min(8, discardCount)) this.pile.remove(this.pile.children[0]);
+  }
+
+  private pileSpot() { return { rot: (Math.random() - 0.5) * 0.5, x: (Math.random() - 0.5) * 0.025, z: (Math.random() - 0.5) * 0.025 }; }
+  private drop(card: string, spot = this.pileSpot()) {
+    const m = new THREE.Mesh(this.geo(card), this.mat);
+    m.scale.setScalar(PILE); m.receiveShadow = true;
+    m.rotation.set(-Math.PI / 2, 0, spot.rot);
+    m.position.copy(this.pilePos).add(new THREE.Vector3(spot.x, 0, spot.z));
+    this.pile.add(m); this.pileTop = card;
+    this.pile.children.forEach((c, i) => (c.position.y = TABLE_Y + 0.002 + i * 0.0009));
+  }
+
+  private origin(id: string) {
+    if (id === this.me) return new THREE.Vector3(0, 0.95, this.size.b + 0.12);
+    const p = this.players.get(id);
+    return p ? p.seat.localToWorld(new THREE.Vector3(0.06, 0.98, 0.42)) : new THREE.Vector3(0, 1, -1);
+  }
+
+  /** Karta tashlash */
+  play(id: string, card: string, done?: () => void) {
+    const spot = this.pileSpot();
+    this.players.get(id)?.ch?.reachFor(this.pilePos);
+    const mesh = new THREE.Mesh(this.geo(card), this.mat); mesh.castShadow = true; mesh.userData.card = card;
+    this.pileTop = card;
+    const from = this.origin(id), q0 = new THREE.Quaternion().setFromEuler(new THREE.Euler(id === this.me ? -0.7 : 0.5, id === this.me ? 0 : Math.PI, 0.4));
+    this.fly({ mesh, from, to: this.pilePos.clone().add(new THREE.Vector3(spot.x, 0.01, spot.z)), q0, q1: new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, spot.rot)), s0: 1.5, s1: PILE, dur: 0.5, arc: 0.1, done: () => { this.drop(card, spot); done?.(); } }, id === this.me ? 0 : 0.22);
+  }
+
+  /** Kolodadan karta olish */
+  draw(id: string, n: number, delay = 0, each?: () => void) {
+    if (id !== this.me) setTimeout(() => this.players.get(id)?.ch?.reachFor(this.deckPos), delay * 1000);
+    for (let i = 0; i < n; i++) {
+      const mesh = new THREE.Mesh(this.backGeo, this.mat); mesh.castShadow = true;
+      const flat = new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, 0.1));
+      this.fly({ mesh, from: this.deckPos.clone().setY(TABLE_Y + 0.03), to: this.origin(id), q0: flat, q1: new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.4, 0, 0)), s0: PILE, s1: 1.1, dur: 0.48, arc: 0.12, done: each }, delay + 0.18 + i * 0.2);
+    }
+  }
+
+  deal(ids: string[], per: number, tick: () => void) {
+    this.pile.clear(); this.pileTop = null;
+    let k = 0;
+    for (let r = 0; r < per; r++) for (const id of ids) {
+      const mesh = new THREE.Mesh(this.backGeo, this.mat);
+      const flat = new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, 0.1));
+      this.fly({ mesh, from: this.deckPos.clone().setY(TABLE_Y + 0.03), to: this.origin(id), q0: flat, q1: flat.clone(), s0: PILE, s1: 1, dur: 0.34, arc: 0.06, done: k % 2 ? undefined : tick }, 0.2 + k * (1.7 / (per * ids.length))); k++;
+    }
+  }
+
+  private fly(f: Omit<Fly, 't'>, delay: number) {
+    f.mesh.position.copy(f.from); f.mesh.quaternion.copy(f.q0); f.mesh.scale.setScalar(f.s0); f.mesh.visible = false;
+    this.scene.add(f.mesh); this.flies.push({ ...f, t: -delay });
+  }
+
+  private gestures() {
+    let x0 = 0, y0 = 0, p0 = 0, moved = false;
+    const el = this.canvas;
+    el.addEventListener('pointerdown', (e) => { x0 = e.clientX; y0 = e.clientY; p0 = this.panTo; moved = false; el.setPointerCapture(e.pointerId); });
+    el.addEventListener('pointermove', (e) => {
+      if (!el.hasPointerCapture(e.pointerId)) return;
+      const dx = e.clientX - x0;
+      if (Math.abs(dx) > 8) moved = true;
+      if (moved) { this.panTo = THREE.MathUtils.clamp(p0 + (dx / el.clientWidth) * 1.3, -0.75, 0.75); this.lastDrag = performance.now(); }
+    });
+    el.addEventListener('pointerup', (e) => {
+      if (moved || !this.deck.visible) return;
+      const v = this.deckPos.clone().project(this.camera), r = el.getBoundingClientRect();
+      const [px, py] = this.toScreen(v, r.width, r.height);
+      if (Math.hypot(px - (e.clientX - r.left), py - (e.clientY - r.top)) < 58 && Math.hypot(e.clientX - x0, e.clientY - y0) < 12) this.onDeckTap();
+    });
+  }
+  // setViewOffset proyeksiyaga kirgan, shuning uchun NDC butun kanvasga tegishli
+  private toScreen(v: THREE.Vector3, w: number, h: number) { return [((v.x + 1) / 2) * w, ((1 - v.y) / 2) * h]; }
+
+  private tick = () => {
+    this.clock.update();
+    const raw = this.clock.getDelta(), dt = Math.min(raw, 0.05);
+    this.quality(raw);
+    this.step(dt);
+    if (this.frames++ % 2 === 0) this.renderer.shadowMap.needsUpdate = true;
+    this.renderer.render(this.scene, this.camera);
+  };
+
+  /** Telefon qiynalsa, tiniqlikni bosqichma-bosqich tushiradi */
+  private quality(raw: number) {
+    if (raw > 0.2) return;
+    this.slow = this.slow * 0.97 + (raw > 0.03 ? 0.03 : 0);
+    if (this.frames > 150 && this.slow > 0.6 && this.dpr > 1) { this.dpr = Math.max(1, this.dpr - 0.35); this.slow = 0; this.frames = 0; this.resize(); }
+  }
+
+  step(dt: number) {
+    const tmp = new THREE.Vector3();
+    const e = 1 - Math.exp(-dt * 3);
+    // kamera: navbatdagi odam tomonga yengil buriladi, barmoq bilan ham aylantirsa bo'ladi
+    const f = this.focus && this.focus !== this.me ? this.players.get(this.focus) : null;
+    if (performance.now() - this.lastDrag > 3500) this.panTo *= 1 - e * 0.5;
+    const narrow = this.camera.aspect < 0.9 ? 0.32 : 0.1;
+    this.autoPan += ((f ? -f.seat.position.x * narrow : 0) - this.autoPan) * e * 0.6;
+    this.pan += (this.panTo - this.pan) * (1 - Math.exp(-dt * 12));
+    // odam ko'p bo'lsa tor ekranda kamera orqaroqqa chekinadi
+    const yaw = this.pan + this.autoPan, z = this.size.b + (this.camera.aspect < 0.9 ? 0.66 + [0, 0, 0, 0, 0.2, 0.55][this.order.length] : 0.55);
+    this.camera.position.set(0, 1.62, z);
+    const d = z + this.size.b * 0.55;
+    this.camera.lookAt(-Math.sin(yaw) * d, 0.93, z - Math.cos(yaw) * d);
+    this.camera.updateMatrixWorld();
+
+    // hamma navbatdagi yoki gapirayotgan odamga qaraydi
+    const target = this.speaker ?? this.focus, spots: Parameters<Stage['onPlates']>[0] = [];
+    for (const p of this.players.values()) {
+      const ch = p.ch;
+      if (ch) {
+        if (target === p.id || !target) ch.lookAt.copy(this.focus === p.id ? tmp.copy(this.pilePos) : this.camera.position);
+        else if (target === this.me) ch.lookAt.copy(this.camera.position).setY(1.4);
+        else { const o = this.players.get(target); if (o?.ch) o.ch.headWorld(ch.lookAt); else ch.lookAt.copy(this.pilePos); }
+        ch.update(dt);
+      }
+      p.seat.localToWorld(tmp.set(0, 1.5, 0.05)).project(this.camera);
+      const [x, y] = this.toScreen(tmp, this.canvas.clientWidth, this.canvas.clientHeight);
+      spots.push({ id: p.id, x, y, visible: tmp.z < 1 });
+    }
+    this.onPlates(spots);
+    for (const fl of [...this.flies]) {
+      fl.t += dt;
+      if (fl.t < 0) continue;
+      fl.mesh.visible = true;
+      const k = Math.min(1, fl.t / fl.dur), s = k * k * (3 - 2 * k);
+      fl.mesh.position.lerpVectors(fl.from, fl.to, s); fl.mesh.position.y += Math.sin(k * Math.PI) * fl.arc;
+      fl.mesh.quaternion.slerpQuaternions(fl.q0, fl.q1, s); fl.mesh.scale.setScalar(fl.s0 + (fl.s1 - fl.s0) * s);
+      if (k >= 1) { fl.mesh.removeFromParent(); this.flies.splice(this.flies.indexOf(fl), 1); fl.done?.(); }
+    }
+  }
+}

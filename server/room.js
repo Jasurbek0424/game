@@ -1,0 +1,229 @@
+import crypto from 'node:crypto';
+import * as game108 from './games/108.js';
+
+// Yangi o'yin (masalan UNO) shu ro'yxatga bir xil interfeys bilan qo'shiladi:
+// meta, defaultOptions, cleanOptions, createGame, startRound, act, autoMove, view, addPlayer, current
+const GAMES = { 108: game108 };
+
+const BOT_NAMES = ['Botir', 'Gulnora', 'Sardor', 'Malika', 'Jahongir', 'Nodira'];
+export const AVATARS = ['m1', 'm2', 'm3', 'm4', 'm5', 'm6', 'f1', 'f2', 'f3', 'f4'];
+const PHRASES = 12;
+const AWAY_MS = 12_000; // uzilgan o'yinchini shuncha kutamiz
+const NEXT_ROUND_MS = 20_000;
+
+export class Room {
+  constructor(code, onEmpty) {
+    this.code = code;
+    this.onEmpty = onEmpty;
+    this.G = GAMES['108'];
+    this.options = { ...this.G.defaultOptions, turnTime: 45 };
+    this.members = []; // {id, token, name, avatar, bot, ws, mic, num}
+    this.host = null;
+    this.game = null;
+    this.deadline = null;
+    this.timer = null;
+    this.seq = 0;
+    this.emptySince = Date.now();
+    this.nextNum = 1;
+  }
+
+  get online() { return this.members.filter((m) => m.ws); }
+
+  join(ws, { token, name, avatar }) {
+    let m = token && this.members.find((x) => !x.bot && x.token === token);
+    if (m) {
+      if (m.ws && m.ws !== ws) { m.ws.member = null; m.ws.close(4001, 'replaced'); }
+    } else {
+      if (this.members.length >= this.G.meta.maxPlayers) {
+        const bot = this.members.find((x) => x.bot && !this.game);
+        if (!bot) return { error: 'Xona to‘la (6 kishi)' };
+        this.members.splice(this.members.indexOf(bot), 1);
+      }
+      m = { id: crypto.randomBytes(4).toString('hex'), token: crypto.randomBytes(16).toString('hex'), bot: false };
+      this.members.push(m);
+      if (this.game && this.game.phase !== 'gameEnd') m.pending = true; // keyingi raunddan kiradi
+    }
+    m.name = name || m.name || 'Mehmon';
+    m.avatar = AVATARS.includes(avatar) ? avatar : m.avatar ?? 'm1';
+    m.ws = ws;
+    m.mic = false;
+    m.num = this.nextNum = (this.nextNum % 250) + 1; // ovoz paketlaridagi yuboruvchi raqami
+    m.cid = crypto.randomBytes(4).toString('hex'); // har ulanishga yangi, WebRTC shunga bog'lanadi
+    ws.member = m;
+    ws.room = this;
+    if (!this.host || !this.members.find((x) => x.id === this.host)?.ws) this.host = m.id;
+    this.emptySince = null;
+    this.send(m, { t: 'welcome', you: m.id, token: m.token, code: this.code, cid: m.cid });
+    this.push([{ t: 'joined', id: m.id }]);
+    this.schedule();
+    return { member: m };
+  }
+
+  disconnect(ws) {
+    const m = ws.member;
+    if (!m || m.ws !== ws) return;
+    m.ws = null; m.mic = false; m.awaySince = Date.now();
+    if (!this.online.length) this.emptySince = Date.now();
+    else if (this.host === m.id) this.host = this.online[0].id;
+    this.push([{ t: 'left', id: m.id }]);
+    this.schedule();
+  }
+
+  remove(id) {
+    const m = this.members.find((x) => x.id === id);
+    if (!m) return;
+    this.members.splice(this.members.indexOf(m), 1);
+    if (m.ws) { m.ws.member = null; m.ws.close(4002, 'removed'); }
+    if (this.host === id) this.host = this.online[0]?.id ?? null;
+    if (!this.online.length) this.emptySince = Date.now();
+  }
+
+  handle(m, msg) {
+    const isHost = m.id === this.host;
+    const err = (error) => this.send(m, { t: 'error', error });
+    switch (msg.t) {
+      case 'act': {
+        if (!this.game) return;
+        const r = this.G.act(this.game, m.id, msg.a ?? {});
+        if (r.error) { err(r.error); this.send(m, this.state(m, [])); return; }
+        this.after(r.events);
+        return;
+      }
+      case 'start':
+        if (!isHost) return err('O‘yinni xona egasi boshlaydi');
+        return this.start(err);
+      case 'next':
+        if (this.game?.phase === 'roundEnd') this.nextRound();
+        return;
+      case 'lobby':
+        if (isHost && this.game?.phase === 'gameEnd') { this.game = null; this.push([]); this.schedule(); }
+        return;
+      case 'options':
+        if (!isHost) return;
+        this.options = {
+          ...this.G.cleanOptions(msg.options, this.options),
+          turnTime: [0, 30, 45, 90].includes(msg.options?.turnTime) ? msg.options.turnTime : this.options.turnTime,
+        };
+        return this.push([]);
+      case 'bot': {
+        if (!isHost || this.game) return;
+        if (this.members.length >= this.G.meta.maxPlayers) return err('Xona to‘la');
+        const used = this.members.map((x) => x.name);
+        const name = BOT_NAMES.find((n) => !used.includes(n)) ?? 'Bot';
+        const free = AVATARS.filter((a) => !this.members.some((x) => x.avatar === a));
+        const wanted = free.filter((a) => a[0] === (['Gulnora', 'Malika', 'Nodira'].includes(name) ? 'f' : 'm'));
+        const pool = wanted.length ? wanted : free;
+        this.members.push({ id: crypto.randomBytes(4).toString('hex'), name, bot: true, avatar: pool[crypto.randomInt(pool.length)] });
+        return this.push([]);
+      }
+      case 'kick':
+        if (!isHost || this.game || msg.id === m.id) return;
+        this.remove(msg.id);
+        return this.push([]);
+      case 'mic':
+        m.mic = !!msg.on;
+        return this.push([]);
+      case 'say':
+        if (Number.isInteger(msg.n) && msg.n >= 0 && msg.n < PHRASES) this.all({ t: 'say', id: m.id, n: msg.n });
+        return;
+      case 'rtc': {
+        const to = this.members.find((x) => x.cid === msg.to && x.ws);
+        if (to) this.send(to, { t: 'rtc', from: m.cid, data: msg.data });
+        return;
+      }
+      case 'relay': // to'g'ridan-to'g'ri ulana olmagan do'stlarga ovoz server orqali boradi
+        m.relay = Array.isArray(msg.to) ? msg.to.slice(0, 6) : [];
+        return;
+      case 'leave':
+        if (this.game && this.game.phase !== 'gameEnd') { m.ws.close(4000); return; }
+        this.remove(m.id);
+        this.push([]);
+        return;
+    }
+  }
+
+  audio(m, buf) {
+    if (!m.mic || !m.relay?.length) return;
+    const out = Buffer.allocUnsafe(buf.length + 1);
+    out[0] = m.num;
+    buf.copy(out, 1);
+    for (const x of this.members)
+      if (x.ws && x !== m && m.relay.includes(x.cid) && x.ws.bufferedAmount < 32_000) x.ws.send(out, { binary: true });
+  }
+
+  start(err) {
+    if (this.game && this.game.phase !== 'gameEnd') return;
+    for (const m of [...this.members]) if (!m.bot && !m.ws) this.remove(m.id);
+    if (this.members.length < this.G.meta.minPlayers) return err('Kamida 2 kishi kerak');
+    for (const m of this.members) m.pending = false;
+    this.game = this.G.createGame(this.members.map((m) => m.id), this.options, () => crypto.randomInt(2 ** 32) / 2 ** 32);
+    this.after(this.G.startRound(this.game));
+  }
+
+  nextRound() {
+    for (const m of this.members) if (m.pending) { this.G.addPlayer(this.game, m.id); m.pending = false; }
+    this.after(this.G.startRound(this.game));
+  }
+
+  after(events) {
+    this.push(events);
+    this.schedule(events);
+  }
+
+  /** Navbatdagi avtomatik ishni rejalashtiradi: bot, vaqt tugashi, keyingi raund */
+  schedule(events) {
+    clearTimeout(this.timer);
+    const g = this.game;
+    const fresh = events !== undefined;
+    if (!g || !this.online.length) return;
+    if (g.phase === 'roundEnd') {
+      if (fresh || !this.deadline) this.deadline = Date.now() + NEXT_ROUND_MS;
+      this.timer = setTimeout(() => this.nextRound(), Math.max(0, this.deadline - Date.now()));
+      return;
+    }
+    const cur = this.G.current(g);
+    if (!cur) return;
+    const m = this.members.find((x) => x.id === cur.id);
+    const dealt = events?.some((e) => e.t === 'deal') ? 2600 : 0;
+    let wait;
+    if (!m || m.bot) wait = dealt + 1500 + crypto.randomInt(1300);
+    else if (!m.ws) wait = Math.max(1500, (m.awaySince ?? 0) + AWAY_MS - Date.now());
+    else if (this.options.turnTime) wait = Math.max(500, (this.deadline ?? 0) - Date.now());
+    else return;
+    this.timer = setTimeout(() => {
+      const r = this.G.act(g, cur.id, this.G.autoMove(g, cur.id));
+      if (r.error) return;
+      this.push(r.events);
+      // vaqti tugagan odam uchun navbatni oxirigacha tezda yakunlaymiz
+      if (this.G.current(g)?.id === cur.id) this.deadline = Date.now() + 1400;
+      this.schedule(r.events);
+    }, wait);
+  }
+
+  push(events) {
+    const g = this.game;
+    if (events.length && g?.phase === 'play') {
+      if (!events.every((e) => e.t === 'joined' || e.t === 'left'))
+        this.deadline = this.options.turnTime ? Date.now() + this.options.turnTime * 1000 + (events.some((e) => e.t === 'deal') ? 2600 : 0) : null;
+    } else if (events.some((e) => e.t === 'roundEnd')) this.deadline = Date.now() + NEXT_ROUND_MS;
+    this.seq++;
+    for (const m of this.online) this.send(m, this.state(m, events));
+  }
+
+  state(m, events) {
+    return {
+      t: 'state', seq: this.seq, code: this.code, host: this.host, options: this.options,
+      left: this.deadline ? Math.max(0, this.deadline - Date.now()) : null,
+      members: this.members.map((x) => ({
+        id: x.id, name: x.name, avatar: x.avatar, bot: !!x.bot, online: x.bot || !!x.ws,
+        mic: !!x.mic, cid: x.ws ? x.cid : null, num: x.num ?? 0, pending: !!x.pending,
+      })),
+      game: this.game ? this.G.view(this.game, m.id) : null,
+      events,
+    };
+  }
+
+  all(msg) { for (const m of this.online) this.send(m, msg); }
+  send(m, msg) { if (m.ws?.readyState === 1) m.ws.send(JSON.stringify(msg)); }
+  dispose() { clearTimeout(this.timer); }
+}

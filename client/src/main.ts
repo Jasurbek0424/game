@@ -1,0 +1,375 @@
+import '@fontsource-variable/onest';
+import './style.css';
+import { Net, type Ev, type Game, type State } from './net';
+import { Stage } from './stage';
+import { Voice } from './voice';
+import { Hand } from './hand';
+import { preload } from './character';
+import { cardEl, cardName, h, icon, suitIcon } from './dom';
+import { muted, setMuted, sfx, unlock } from './sound';
+
+const $ = (id: string) => document.getElementById(id)!;
+const ui = $('ui'), plates = $('plates'), modal = $('modal'), toastEl = $('toast');
+const AVATARS = ['m1', 'm2', 'm3', 'm4', 'm5', 'm6', 'f1', 'f2', 'f3', 'f4'];
+const PHRASES = ['Menda yo‘q', 'Tezroq bo‘l!', 'Zo‘r yurding', 'Voy-bo‘y!', 'Omad keldi', 'Uzr, do‘stim', '😂', '👏', '😡', '😎'];
+
+const store = {
+  get: (k: string) => { try { return localStorage.getItem('108.' + k); } catch { return null; } },
+  set: (k: string, v: string) => { try { localStorage.setItem('108.' + k, v); } catch { /* xususiy rejim */ } },
+};
+const me = { id: '', cid: '', name: store.get('name') ?? '', avatar: store.get('avatar') ?? AVATARS[Math.floor(Math.random() * AVATARS.length)] };
+let st: State | null = null;
+let linked = true;
+let roomCode = (location.pathname.match(/^\/([A-Za-z]{4})$/)?.[1] ?? '').toUpperCase();
+
+unlock();
+const stage = new Stage($('gl') as HTMLCanvasElement);
+const hand = new Hand();
+const net = new Net({
+  welcome(m) {
+    me.id = m.you; me.cid = m.cid; roomCode = m.code;
+    store.set('token.' + m.code, m.token);
+    if (location.pathname !== '/' + m.code) history.replaceState(null, '', '/' + m.code);
+    keepAwake();
+  },
+  state: onState,
+  error(e) { toast(e, true); sfx.bad(); },
+  refused(e, gone) { st = null; if (gone) { roomCode = ''; history.replaceState(null, '', '/'); } showHome(); toast(e, true); },
+  say(id, n) { bubble(id, PHRASES[n]); const c = stage.character(id); if (c && [2, 4, 6, 7, 9].includes(n)) c.smile = 1; if (n === 3 || n === 5) c?.gesture('shrug'); },
+  rtc: (from, data) => void voice.signal(from, data),
+  audio: (b) => voice.packet(b),
+  link(up) { linked = up; document.body.classList.toggle('offline', !up); if (!up) toast('Aloqa uzildi, qayta ulanmoqda…', true); },
+  kicked() { st = null; showHome(); toast('Siz bu xonada boshqa qurilmadan kirdingiz yoki xonadan chiqarildingiz', true); },
+});
+const voice = new Voice((m) => net.send(m), (b) => net.bin(b));
+voice.onChange = () => renderMic();
+const name = (id?: string | null) => (id === me.id ? 'Siz' : st?.members.find((m) => m.id === id)?.name ?? '…');
+
+// ---------- umumiy ----------
+let toastT = 0;
+function toast(text: string, strong = false) {
+  toastEl.textContent = text; toastEl.className = 'show' + (strong ? ' strong' : '');
+  clearTimeout(toastT); toastT = window.setTimeout(() => (toastEl.className = ''), strong ? 4200 : 2600);
+}
+async function keepAwake() { try { await navigator.wakeLock?.request('screen'); } catch { /* shart emas */ } }
+document.addEventListener('visibilitychange', () => { if (!document.hidden && st) keepAwake(); });
+function openModal(cls: string, ...kids: (Node | null | false)[]) {
+  modal.replaceChildren(h('div.backdrop', { onclick: () => modal.dataset.lock !== '1' && closeModal() }), h('div.sheet', { class: cls, role: 'dialog', 'aria-modal': 'true' }, ...kids));
+  modal.classList.add('open'); modal.dataset.lock = '';
+}
+function closeModal() { modal.classList.remove('open'); modal.replaceChildren(); resultShown = ''; }
+const head = (t: string) => h('div.mhead', {}, h('h2', {}, t), h('button.icon', { 'aria-label': 'Yopish', onclick: closeModal }, icon('close')));
+addEventListener('keydown', (e) => e.key === 'Escape' && modal.dataset.lock !== '1' && closeModal());
+
+const measure = () => {
+  const p = ui.querySelector<HTMLElement>('[data-cover]');
+  if (!p) return stage.setBottom(0);
+  const r = p.getBoundingClientRect(), wide = innerWidth > 820 && p.dataset.cover === 'sheet';
+  stage.setBottom(wide ? 0 : Math.min(0.62, (innerHeight - r.top) / innerHeight));
+};
+new ResizeObserver(measure).observe(ui);
+function mount(...n: Node[]) { ui.replaceChildren(...n); requestAnimationFrame(measure); }
+
+async function share() {
+  const url = `${location.origin}/${roomCode}`;
+  try {
+    if (navigator.share) { await navigator.share({ title: '108', text: 'Stolga o‘tir, 108 o‘ynaymiz!', url }); return; }
+    await navigator.clipboard.writeText(url); toast('Havola nusxalandi');
+  } catch (e) { if ((e as Error).name !== 'AbortError') toast(url, true); }
+}
+
+// ---------- bosh sahifa ----------
+function showHome() {
+  plates.replaceChildren(); plateMap.clear(); closeModal(); gameUi = null; lobbyUi = null;
+  const preview = () => { stage.focus = null; stage.setTable(null, 0, 0); stage.setSeats([{ id: 'preview', avatar: me.avatar }], 'x'); };
+  preview();
+  const inp = h('input.field', { value: me.name, maxLength: 16, placeholder: 'Ismingiz', autocomplete: 'nickname', 'aria-label': 'Ismingiz', enterkeyhint: 'go' }) as HTMLInputElement;
+  const go = (code: string) => {
+    me.name = inp.value.trim();
+    if (!me.name) { inp.focus(); toast('Avval ismingizni yozing', true); return; }
+    store.set('name', me.name); store.set('avatar', me.avatar);
+    toast('Ulanmoqda…');
+    net.connect({ name: me.name, avatar: me.avatar, code: code || undefined, token: code ? store.get('token.' + code) : undefined });
+  };
+  const strip = h('div.avatars', { role: 'radiogroup', 'aria-label': 'Personaj' }, AVATARS.map((a) =>
+    h('button.av', { role: 'radio', 'aria-checked': String(a === me.avatar), 'aria-label': `Personaj ${AVATARS.indexOf(a) + 1}`, onclick: (e: Event) => {
+      me.avatar = a; strip.querySelectorAll('.av').forEach((x) => x.setAttribute('aria-checked', String(x === e.currentTarget))); preview();
+    } }, h('img', { src: `/faces/${a}.webp`, alt: '', width: 64, height: 64 }))));
+  const code = h('input.field.code', { maxLength: 4, placeholder: 'KOD', 'aria-label': 'Xona kodi', autocapitalize: 'characters', autocomplete: 'off', spellcheck: false }) as HTMLInputElement;
+  code.addEventListener('input', () => { code.value = code.value.toUpperCase().replace(/[^A-Z]/g, ''); });
+  const join = () => (code.value.length === 4 ? go(code.value) : (code.focus(), toast('Do‘stingiz bergan 4 harfli kodni yozing', true)));
+  code.addEventListener('keydown', (e) => e.key === 'Enter' && join());
+  inp.addEventListener('keydown', (e) => e.key === 'Enter' && roomCode && go(roomCode));
+  mount(h('div.panel.home', { 'data-cover': 'sheet' },
+    h('div.brand', {}, h('h1', {}, '108'), h('p', {}, roomCode ? `${roomCode} xonasiga taklif qilindingiz` : 'Do‘stlar bilan bir stol atrofida')),
+    inp, strip,
+    roomCode
+      ? h('div.row', {}, h('button.btn.main', { onclick: () => go(roomCode) }, 'Stolga o‘tirish'), h('button.btn', { onclick: () => { roomCode = ''; history.replaceState(null, '', '/'); showHome(); } }, 'Boshqa xona'))
+      : [h('button.btn.main', { onclick: () => go('') }, 'Yangi xona ochish'), h('div.row', {}, code, h('button.btn', { onclick: join }, 'Kodga kirish'))],
+  ));
+  requestAnimationFrame(() => { const a = strip.querySelector<HTMLElement>('[aria-checked=true]'); if (a) strip.scrollLeft = a.offsetLeft - strip.clientWidth / 2 + 32; });
+}
+
+// ---------- ism yorliqlari ----------
+type Plate = { el: HTMLElement; count: HTMLElement; bar: HTMLElement; bub: HTMLElement; w: number };
+const plateMap = new Map<string, Plate>();
+stage.onPlates = (list) => {
+  const W = innerWidth, top = innerHeight < 460 ? 58 : list.length > 3 ? 126 : 104, done: { x: number; y: number; w: number }[] = [];
+  // o'rtadagilar avval joylashadi, ustma-ust tushgani bir qator tepaga chiqadi
+  for (const o of [...list].sort((a, b) => Math.abs(a.x - W / 2) - Math.abs(b.x - W / 2))) {
+    const p = plateMap.get(o.id); if (!p) continue;
+    const w = p.w || 90, x = Math.max(w / 2 + 6, Math.min(W - w / 2 - 6, o.x));
+    let y = Math.max(top, o.y);
+    for (const d of done) if (Math.abs(d.x - x) < (d.w + w) / 2 + 4 && Math.abs(d.y - y) < 34) y = d.y - 36 < top - 36 ? d.y + 36 : d.y - 36;
+    done.push({ x, y, w });
+    p.el.style.transform = `translate(${x}px,${y}px) translate(-50%,-100%)`;
+    p.el.style.opacity = o.visible ? '1' : '0';
+  }
+};
+function renderPlates(s: State) {
+  const ids = s.members.filter((m) => m.id !== me.id);
+  for (const [id, p] of plateMap) if (!ids.some((m) => m.id === id)) { p.el.remove(); plateMap.delete(id); }
+  for (const m of ids) {
+    let p = plateMap.get(m.id);
+    if (!p) {
+      const count = h('span.cnt'), bar = h('i.bar'), bub = h('div.bubble');
+      p = { el: h('div.plate', {}, bub, h('div.pin', {}, h('span.nm'), count, bar)), count, bar, bub, w: 90 };
+      plateMap.set(m.id, p); plates.append(p.el);
+    }
+    const gp = s.game?.players.find((x) => x.id === m.id), playing = !!gp && s.game?.phase === 'play';
+    const nm = p.el.querySelector('.nm')!;
+    nm.replaceChildren(m.name, ...(m.mic ? [icon('mic')] : []));
+    p.count.textContent = gp && !gp.out && playing ? String(gp.count) : '';
+    p.count.classList.toggle('last', gp?.count === 1);
+    p.el.classList.toggle('turn', s.game?.turn === m.id);
+    p.el.classList.toggle('gone', !m.online || !!gp?.out);
+    p.el.title = !m.online ? 'Aloqada emas' : '';
+    p.w = p.el.offsetWidth;
+  }
+}
+function bubble(id: string, text: string) {
+  const b = id === me.id ? gameUi?.bub ?? lobbyUi?.bub : plateMap.get(id)?.bub;
+  if (!b) return;
+  b.textContent = text; b.classList.remove('show'); void b.offsetWidth; b.classList.add('show');
+}
+let barAnim: Animation[] = [];
+function runTimer(s: State) {
+  barAnim.forEach((a) => a.cancel()); barAnim = [];
+  const total = s.options.turnTime * 1000;
+  if (s.game?.phase !== 'play' || s.left == null || !total) return;
+  const el = s.game.turn === me.id ? gameUi?.bar : plateMap.get(s.game.turn!)?.bar;
+  if (!el || s.members.find((m) => m.id === s.game!.turn)?.bot) return;
+  barAnim.push(el.animate([{ transform: `scaleX(${Math.min(1, s.left / total)})` }, { transform: 'scaleX(0)' }], { duration: s.left, fill: 'both' }));
+}
+
+// ---------- xona (o'yindan oldin) ----------
+let lobbyUi: { root: HTMLElement; bub: HTMLElement } | null = null;
+function renderLobby(s: State) {
+  gameUi = null;
+  const host = s.host === me.id, o = s.options;
+  const set = (x: object) => net.send({ t: 'options', options: x });
+  const seg = <T,>(label: string, val: T, opts: [T, string][], key: string) => h('div.opt', {}, h('span', {}, label), h('div.seg', { role: 'group', 'aria-label': label }, opts.map(([v, t]) => h('button', { disabled: !host, 'aria-pressed': String(v === val), onclick: () => set({ [key]: v }) }, t))));
+  const bub = h('div.bubble.mine');
+  const openOpts = lobbyUi?.root.querySelector('details')?.open;
+  const scroll = lobbyUi?.root.scrollTop ?? 0;
+  const root = h('div.panel.lobby', { 'data-cover': 'sheet' }, bub,
+    h('div.coderow', {}, h('div', {}, h('small', {}, 'Xona kodi'), h('strong', {}, s.code)), h('button.btn', { onclick: share }, icon('share'), 'Do‘stlarni chaqirish')),
+    h('ul.people', {}, s.members.map((m) => h('li', { class: m.online ? '' : 'gone' },
+      h('img', { src: `/faces/${m.avatar}.webp`, alt: '', width: 40, height: 40 }),
+      h('span', {}, m.name, m.id === me.id && h('em', {}, 'siz'), m.id === s.host && h('em', {}, 'xona egasi'), m.bot && h('em', {}, 'bot'), !m.online && h('em', {}, 'aloqada emas')),
+      m.mic && icon('mic'),
+      host && m.id !== me.id && h('button.icon', { 'aria-label': `${m.name}ni chiqarish`, onclick: () => net.send({ t: 'kick', id: m.id }) }, icon('close')))),
+      host && s.members.length < 6 && h('li', {}, h('button.addbot', { onclick: () => net.send({ t: 'bot' }) }, 'Bot qo‘shish'))),
+    h('details', { open: !!openOpts, ontoggle: measure }, h('summary', {}, 'O‘yin sozlamalari'),
+      seg('Boshida beriladigan karta', o.handSize, [[4, '4'], [5, '5'], [6, '6']], 'handSize'),
+      seg('6 va 7 dan olgan odam navbati', o.penaltySkips, [[true, 'o‘tadi'], [false, 'qoladi']], 'penaltySkips'),
+      seg('Qarg‘a qiroli 4 ta oldiradi', o.kingOfSpades, [[false, 'yo‘q'], [true, 'ha']], 'kingOfSpades'),
+      seg('O‘ylash vaqti', o.turnTime, [[30, '30 s'], [45, '45 s'], [90, '90 s'], [0, 'cheksiz']], 'turnTime')),
+    h('div.row', {}, micBtn(true),
+      host ? h('button.btn.main', { disabled: s.members.length < 2, onclick: () => net.send({ t: 'start' }) }, s.members.length < 2 ? 'Yana odam kerak' : 'O‘yinni boshlash')
+        : h('p.wait', {}, `${name(s.host)} o‘yinni boshlashini kutyapmiz`)));
+  lobbyUi = { root, bub };
+  mount(topbar(), root);
+  root.scrollTop = scroll;
+}
+
+const topbar = () => h('div.topbar', {}, h('button.icon', { 'aria-label': 'Menyu', onclick: menu }, icon('menu')), h('span.code', {}, roomCode),
+  h('button.icon', { 'aria-label': 'Ochkolar', class: st?.game ? '' : 'hide', onclick: scores }, icon('list')));
+
+function micBtn(label = false) {
+  return h('button.mic', { 'data-label': label ? '1' : '', onclick: async () => { try { await voice.toggle(); } catch (e) { toast((e as Error).message, true); } } });
+}
+function renderMic() {
+  for (const b of document.querySelectorAll<HTMLElement>('button.mic')) {
+    b.classList.toggle('on', voice.on);
+    b.setAttribute('aria-pressed', String(voice.on)); b.setAttribute('aria-label', voice.on ? 'Mikrofonni o‘chirish' : 'Mikrofonni yoqish');
+    b.replaceChildren(icon(voice.on ? 'mic' : 'micoff'), ...(b.dataset.label ? [voice.on ? 'Yoniq' : 'Mikrofon'] : []));
+  }
+}
+
+function menu() {
+  const snd = h('button.btn.wide', { onclick: () => { setMuted(!muted); label(); } });
+  const label = () => snd.replaceChildren(icon(muted ? 'mute' : 'sound'), muted ? 'Tovush o‘chiq' : 'Tovush yoniq');
+  label();
+  openModal('', head('Menyu'), h('div.stack', {},
+    h('button.btn.wide', { onclick: () => { closeModal(); void share(); } }, icon('share'), `Do‘st chaqirish (${roomCode})`), snd,
+    h('button.btn.wide', { onclick: rules }, icon('list'), 'Qoidalar'),
+    h('button.btn.wide.danger', { onclick: () => { net.leave(); if (voice.on) void voice.toggle(); st = null; roomCode = ''; history.replaceState(null, '', '/'); showHome(); } }, icon('close'), 'Xonadan chiqish')));
+}
+function rules() {
+  const o = st?.options;
+  const r = (t: string, d: string) => h('div.rule', {}, h('b', {}, t), h('span', {}, d));
+  openModal('', head('Qoidalar'), h('div.rules', {},
+    h('p', {}, 'Stoldagi kartaning mastiga yoki raqamiga mos karta tashlang. Mos karta bo‘lmasa kolodadan bitta oling, u ham mos kelmasa «Menda yo‘q» deb o‘tkazing.'),
+    r('6', `Keyingi odam 1 ta oladi${o?.penaltySkips === false ? '' : ' va navbati o‘tadi'}`), r('7', `Keyingi odam 2 ta oladi${o?.penaltySkips === false ? '' : ' va navbati o‘tadi'}`),
+    r('8', 'O‘zingiz ustini yopasiz. Yopolmasangiz yoki istamasangiz 1 ta olib o‘tkazasiz'),
+    r('Dama', 'Istalgan kartaga tushadi, mastni siz buyurasiz'), r('Tuz', 'Keyingi odam o‘tkaziladi. Ikki kishi qolganda ustini yopasiz'),
+    o?.kingOfSpades ? r('♠ Qirol', 'Keyingi odam 4 ta oladi') : null,
+    h('p', {}, 'Karta tugasa, stoldagi oxirgisidan boshqa hammasi aralashtirilib yana kolodaga qo‘yiladi.'),
+    h('p', {}, 'Ochko: tuz 11, o‘nlik 10, qirol 4, dama 3, valet 2, 6–8 o‘z raqamicha, 9 sanalmaydi. 108 dan oshgan chiqadi, roppa-rosa 108 bo‘lsa 0 ga tushadi.')));
+}
+function scores() {
+  const g = st?.game; if (!g) return;
+  openModal('', head('Ochkolar'), h('ul.scores', {}, [...g.players].sort((a, b) => a.score - b.score).map((p) =>
+    h('li', { class: p.out ? 'gone' : '' }, h('span', {}, name(p.id)), h('i.meter', {}, h('i', { style: `width:${Math.min(100, (p.score / 108) * 100)}%` })), h('b', {}, p.out ? 'chiqdi' : p.score)))), h('p.note', {}, `${g.round}-raund. 108 dan oshgan odam o‘yindan chiqadi.`));
+}
+
+// ---------- o'yin ----------
+type GameUi = { root: HTMLElement; status: HTMLElement; sub: HTMLElement; act: HTMLButtonElement; bar: HTMLElement; bub: HTMLElement; suit: HTMLElement; pill: HTMLElement };
+let gameUi: GameUi | null = null;
+let dealing = 0;
+function buildGame() {
+  lobbyUi = null;
+  const status = h('b'), sub = h('small'), bar = h('i.bar'), bub = h('div.bubble.mine'), suit = h('div.order');
+  const act = h('button.btn.main.act', { onclick: () => action() }) as HTMLButtonElement;
+  const pill = h('div.pill', {}, h('div.txt', {}, status, sub), act, bar);
+  const root = h('div.table', { 'data-cover': 'game' }, suit, bub, h('div.bar3', {}, micBtn(), pill, h('button.icon.big', { 'aria-label': 'Tezkor gaplar', onclick: phrases }, icon('chat'))), hand.el);
+  gameUi = { root, status, sub, act, bar, bub, suit, pill };
+  mount(topbar(), root); renderMic();
+}
+function action() {
+  const g = st?.game; if (!g || g.turn !== me.id) return;
+  net.send({ t: 'act', a: { t: g.drawn ? 'pass' : 'draw' } });
+}
+stage.onDeckTap = () => { const g = st?.game; if (g?.turn === me.id && !g.drawn) action(); };
+hand.onPlay = (card) => {
+  if (card.slice(1) !== 'Q') { net.send({ t: 'act', a: { t: 'play', card } }); return; }
+  openModal('suits', h('h2', {}, 'Qaysi mast?'), h('div.pick', {}, ['S', 'H', 'D', 'C'].map((s) => h('button', { 'aria-label': s, onclick: () => { closeModal(); net.send({ t: 'act', a: { t: 'play', card, suit: s } }); } }, suitIcon(s)))));
+};
+hand.onBad = (card) => {
+  const g = st?.game; if (!g || g.phase !== 'play') return;
+  toast(g.turn !== me.id ? 'Navbatingizni kuting' : `${cardName(card)} mos kelmaydi`); sfx.bad();
+};
+function phrases() {
+  openModal('', head('Tezkor gaplar'), h('div.phr', {}, PHRASES.map((p, n) => h('button', { class: n > 5 ? 'emo' : '', onclick: () => { net.send({ t: 'say', n }); closeModal(); } }, p))));
+}
+
+function renderGame(s: State, g: Game) {
+  if (!gameUi) buildGame();
+  const u = gameUi!, mine = g.turn === me.id, my = g.players.find((p) => p.id === me.id);
+  const locked = performance.now() < dealing;
+  hand.set(locked ? [] : g.hand, g.playable, mine);
+  if (locked) setTimeout(() => st && st.game && gameUi && renderGame(st, st.game), dealing - performance.now() + 20);
+  hand.el.classList.toggle('mine', mine);
+  u.pill.classList.toggle('mine', mine);
+  u.act.hidden = !mine || locked;
+  u.act.textContent = g.drawn ? 'Menda yo‘q' : 'Karta olish';
+  u.act.classList.toggle('soft', g.playable.length > 0);
+  u.status.textContent = !my ? 'Tomosha qilyapsiz' : my.out ? 'Siz o‘yindan chiqdingiz' : mine ? (g.cover ? (g.cover === '8' ? '8 ni yoping' : 'Tuzni yoping') : 'Navbat sizda') : g.phase === 'play' ? `${name(g.turn)} o‘ynayapti` : 'Raund tugadi';
+  u.sub.textContent = !my ? 'Keyingi raunddan qo‘shilasiz' : mine && !g.playable.length ? 'Mos karta yo‘q' : `Ochkongiz: ${my.score}`;
+  const ordered = g.top?.slice(1) === 'Q' && g.phase === 'play';
+  u.suit.classList.toggle('show', ordered);
+  if (ordered) u.suit.replaceChildren('Buyurilgan mast', suitIcon(g.suit));
+}
+
+let resultShown = '';
+function showResult(s: State, g: Game) {
+  const key = g.phase + g.round;
+  if (resultShown === key || !g.results) return;
+  const end = g.phase === 'gameEnd', win = g.results.find((r) => !r.hand.length);
+  const bar = h('i.bar');
+  const again = end
+    ? s.host === me.id ? h('div.row', {}, h('button.btn', { onclick: () => net.send({ t: 'lobby' }) }, 'Xonaga qaytish'), h('button.btn.main', { onclick: () => net.send({ t: 'start' }) }, 'Yana o‘ynash')) : h('p.note', {}, `${name(s.host)} yangi o‘yin boshlashini kutyapmiz`)
+    : h('button.btn.main.wide.timed', { onclick: () => net.send({ t: 'next' }) }, 'Keyingi raund', bar);
+  openModal('result', h('h2', {}, end ? (g.winner === me.id ? 'Siz yutdingiz!' : `${name(g.winner)} yutdi!`) : win ? (win.id === me.id ? 'Birinchi bo‘lib tugatdingiz' : `${name(win.id)} birinchi tugatdi`) : 'Raund tugadi'),
+    h('ul.res', {}, [...g.results].sort((a, b) => a.total - b.total).map((r) => h('li', { class: r.out ? 'gone' : r.id === me.id ? 'me' : '' },
+      h('div.who', {}, h('b', {}, name(r.id)), h('small', {}, r.out ? 'o‘yindan chiqdi' : r.reset ? 'roppa-rosa 108, hisob 0 ga tushdi' : r.add ? `+${r.add}` : 'ochko yo‘q')),
+      h('div.mini', {}, r.hand.map((c) => cardEl(c))), h('strong', {}, r.total)))), again);
+  modal.dataset.lock = '1'; resultShown = key;
+  if (!end && s.left) bar.animate([{ transform: `scaleX(${s.left / 20000})` }, { transform: 'scaleX(0)' }], { duration: s.left, fill: 'both' });
+}
+
+let lastSeq = -1;
+function onState(s: State) {
+  const prev = st; st = s;
+  if (s.seq < lastSeq && prev?.code === s.code) lastSeq = -1;
+  lastSeq = s.seq;
+  const g = s.game;
+  voice.sync(s.members, me.id, me.cid);
+  s.members.forEach((m) => void preload(m.avatar).catch(() => {}));
+  stage.setSeats(s.members.map(({ id, avatar }) => ({ id, avatar })), me.id);
+  if (g) animate(s.events, g, s);
+  renderPlates(s);
+  stage.focus = g?.phase === 'play' ? g.turn : null;
+  if (g) {
+    stage.setCounts(g.phase === 'play' || g.phase === 'roundEnd' ? g.players : g.players.map((p) => ({ ...p, count: 0 })));
+    stage.setTable(g.top, g.discardCount, g.deck);
+    renderGame(s, g);
+    if (g.phase === 'play') { if (resultShown) closeModal(); }
+    else { const wait = s.events.some((e) => e.t === 'roundEnd') ? 1500 : 0; setTimeout(() => st?.game === g && showResult(st, g), wait); }
+    const mine = g.turn === me.id, was = prev?.game?.turn === me.id && prev.game.phase === 'play';
+    if (mine && (!was || s.events.some((e) => e.t === 'cover'))) setTimeout(() => { sfx.turn(); navigator.vibrate?.(60); }, s.events.some((e) => e.t === 'deal') ? 2200 : 500);
+    if (!mine && modal.querySelector('.suits')) closeModal();
+  } else {
+    if (prev?.game) closeModal();
+    stage.setTable(null, 0, 0); stage.setCounts(s.members.map((m) => ({ id: m.id, count: 0 })));
+    renderLobby(s); renderMic();
+  }
+  runTimer(s);
+}
+
+function animate(events: Ev[], g: Game, s: State) {
+  const say: string[] = [];
+  for (const e of events) {
+    const who = name(e.id), mine = e.id === me.id;
+    if (e.t === 'deal') {
+      closeModal(); dealing = performance.now() + 1500; sfx.shuffle();
+      stage.deal(g.players.filter((p) => !p.out).map((p) => p.id), s.options.handSize, sfx.slide);
+      say.push(`${g.round}-raund`);
+    } else if (e.t === 'play') {
+      stage.play(e.id!, e.card!, sfx.slap);
+      if (e.suit) say.push(mine ? 'Siz mast buyurdingiz' : `${who} mast buyurdi`);
+    } else if (e.t === 'draw') { stage.draw(e.id!, 1); setTimeout(sfx.slide, 200); }
+    else if (e.t === 'penalty') {
+      stage.draw(e.id!, e.n!, 0.55, sfx.slide);
+      say.push(mine ? `Siz ${e.n} ta karta oldingiz` : `${who} ${e.n} ta karta oldi`);
+      if (mine) navigator.vibrate?.([40, 60, 40]); else if (e.n! > 1) setTimeout(() => stage.character(e.id!)?.gesture('shrug'), 1500);
+    } else if (e.t === 'pass') bubble(e.id!, 'Menda yo‘q');
+    else if (e.t === 'skip') say.push(mine ? 'Sizning navbatingiz o‘tib ketdi' : `${who} navbati o‘tdi`);
+    else if (e.t === 'reshuffle') { sfx.shuffle(); say.push('Koloda qayta aralashtirildi'); }
+    else if (e.t === 'roundEnd') setTimeout(() => (e.winner === me.id ? sfx.win() : sfx.lose()), 900);
+    else if (e.t === 'gameEnd') { const c = stage.character(e.winner!); if (c) c.smile = 1; }
+  }
+  const lead = events.find((e) => e.t === 'play');
+  if (lead && ['7', '8', 'A'].includes(lead.card!.slice(1))) { const c = stage.character(lead.id!); if (c) c.smile = 0.8; }
+  if (say.length) toast(say.join('. '));
+}
+
+// kim gapirayotgani: lab harakati, yorliq va boshqalar unga qaraydi
+setInterval(() => {
+  if (!st) return;
+  let top: string | null = null, best = 0.12;
+  for (const [id, v] of voice.measure()) {
+    const c = stage.character(id); if (c) c.speaking = v;
+    plateMap.get(id)?.el.classList.toggle('talk', v > 0.08);
+    if (v > best) { best = v; top = id; }
+  }
+  for (const b of document.querySelectorAll<HTMLElement>('button.mic')) b.style.setProperty('--lvl', String(voice.levels.get(me.id) ?? 0));
+  stage.speaker = top;
+}, 60);
+
+showHome();
+if (import.meta.env.DEV || location.hash === '#sinov') Object.assign(window, { stage, net, voice });
+const tk = roomCode && store.get('token.' + roomCode);
+if (tk && me.name) net.connect({ name: me.name, avatar: me.avatar, code: roomCode, token: tk }); // sahifa yangilansa, o'z joyiga qaytadi
+export { linked };

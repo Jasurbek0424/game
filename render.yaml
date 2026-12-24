@@ -1,0 +1,6 @@
+services:
+  - type: web
+    name: oyin-108
+    runtime: docker
+    plan: free
+    healthCheckPath: /healthz
