@@ -31,7 +31,7 @@ Chiqqan `https://….trycloudflare.com` manzilini telefonda oching, xona yaratin
 | O'zgaruvchi | Nima uchun |
 |---|---|
 | `PORT` | standart 3000 |
-| `ADMIN_KEY` | ixtiyoriy, uzun tasodifiy kalit. Berilsa `/admin` sahifasida ochiq xonalar va ulardagi odamlar ko'rinadi |
+| `ADMIN_KEY` | ixtiyoriy, uzun tasodifiy kalit. Berilsa `/admin` sahifasida ochiq xonalar va ulardagi odamlar ko'rinadi, xonani yopsa ham bo'ladi |
 | `TURN_URL`, `TURN_USER`, `TURN_PASS` | ixtiyoriy, o'z TURN serveringiz |
 
 ## Tuzilishi

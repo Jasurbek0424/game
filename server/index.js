@@ -22,9 +22,16 @@ const server = http.createServer((req, res) => {
   try { p = decodeURIComponent(new URL(req.url, 'http://x').pathname); } catch { res.writeHead(400).end(); return; }
   if (p === '/healthz') { res.end('ok'); return; }
   if (p === '/ice') { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(ice)); return; }
-  if (p === '/admin/rooms') {
+  if (p === '/admin/rooms' || p.startsWith('/admin/rooms/')) {
     if (!ADMIN) { res.writeHead(404).end(); return; }
     if (!crypto.timingSafeEqual(sha(req.headers.authorization ?? ''), ADMIN)) { res.writeHead(401).end(); return; }
+    const code = p.slice('/admin/rooms/'.length);
+    if (code) { // DELETE /admin/rooms/ABCD xonani yopadi
+      if (req.method !== 'DELETE') { res.writeHead(405).end(); return; }
+      rooms.get(code)?.close('Xonani administrator yopdi. Boshqa xona ochishingiz mumkin.');
+      res.writeHead(204).end();
+      return;
+    }
     res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
     res.end(JSON.stringify([...rooms.values()].map((r) => r.summary())));
     return;

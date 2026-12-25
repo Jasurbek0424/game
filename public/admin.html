@@ -24,6 +24,8 @@ form { display: flex; gap: 10px; }
 .bad { color: #ff9aa6; }
 .room { background: var(--panel); border-radius: 18px; padding: 16px; margin-bottom: 12px; }
 .room h2 { margin: 0; font-size: 22px; color: var(--gold); letter-spacing: .06em; }
+.room .top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.close { color: #ff9aa6; flex: none; } .close.sure { background: var(--red); color: #fff; }
 .room p { margin: 2px 0 10px; font-size: 14px; }
 ul { list-style: none; margin: 0; padding: 0; }
 li { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-top: 1px solid var(--line); }
@@ -50,7 +52,7 @@ const save = () => { try { key ? localStorage.setItem('108.admin', key) : localS
 const info = (text, bad) => { $('info').textContent = text; $('info').className = bad ? 'bad' : ''; };
 
 function ask(text, bad) {
-  key = ''; save();
+  key = ''; sure = ''; clearTimeout(sureT); save();
   $('rooms').replaceChildren(); $('login').hidden = false; $('out').hidden = true;
   info(text, bad);
 }
@@ -58,17 +60,43 @@ const ago = (ms) => { const m = Math.floor(ms / 60000); return m < 1 ? 'hozirgin
 const phase = (r) => (!r.phase ? 'lobbida kutyapti' : r.phase === 'gameEnd' ? 'o‘yin tugagan' : r.phase === 'roundEnd' ? `${r.round}-raund tugadi` : `${r.round}-raund ketyapti`);
 const status = (m) => (m.bot ? 'bot' : m.left ? 'chiqib ketgan' : !m.online ? 'aloqada emas' : m.pending ? 'tomoshabin' : 'onlayn');
 
+// birinchi bosish so'raydi, ikkinchisi yopadi
+let sure = '', sureT = 0;
+async function closeRoom(code, btn) {
+  clearTimeout(sureT);
+  if (sure !== code) {
+    document.querySelectorAll('.close.sure').forEach((b) => { b.classList.remove('sure'); b.textContent = 'Yopish'; });
+    sure = code; btn.classList.add('sure'); btn.textContent = 'Rostdan yopilsinmi?';
+    sureT = setTimeout(() => { sure = ''; load(); }, 4000);
+    return;
+  }
+  btn.disabled = true; btn.textContent = 'Yopilmoqda…';
+  try {
+    const r = await fetch('/admin/rooms/' + code, { method: 'DELETE', headers: { authorization: 'Bearer ' + encodeURIComponent(key) } });
+    if (!r.ok && r.status !== 401) throw new Error(r.status);
+    sure = ''; await load();
+  } catch { sure = ''; await load(); info(`${code} xonasini yopib bo‘lmadi, qayta urinib ko‘ring`, true); }
+}
+
 function show(rooms) {
+  if (sure) return; // tasdiq kutilayotganda tugma almashib qolmasin
+  const focused = document.activeElement?.dataset.code;
   $('login').hidden = true; $('out').hidden = false;
   const people = rooms.reduce((n, r) => n + r.members.filter((m) => m.online).length, 0);
   info(rooms.length ? `${rooms.length} ta xona, ${people} kishi onlayn` : 'Hozir ochiq xona yo‘q');
   $('rooms').replaceChildren(...rooms.map((r) => el('section', 'room',
-    el('h2', '', r.code),
-    el('p', '', `${r.game === 'uno' ? 'UNO' : '108'}, ${phase(r)}, ${ago(r.age)}`),
+    el('div', 'top', el('div', '', el('h2', '', r.code), el('p', '', `${r.game === 'uno' ? 'UNO' : '108'}, ${phase(r)}, ${ago(r.age)}`)), closeBtn(r.code)),
     el('ul', '', ...r.members.map((m) => {
       const img = el('img'); img.src = `/faces/${m.avatar}.webp`; img.alt = '';
       return el('li', m.bot ? '' : m.online ? 'on' : 'off', img, el('b', '', m.name), el('span', '', (m.host ? 'xona egasi, ' : '') + status(m)));
     })))));
+  if (focused) document.querySelector(`[data-code="${focused}"]`)?.focus();
+}
+function closeBtn(code) {
+  const b = el('button', 'close', 'Yopish');
+  b.dataset.code = code; b.setAttribute('aria-label', `${code} xonasini yopish`);
+  b.addEventListener('click', () => { b.removeAttribute('aria-label'); closeRoom(code, b); });
+  return b;
 }
 
 async function load() {

@@ -37,7 +37,7 @@ const net = new Net({
   },
   state: onState,
   error(e) { toast(e, true); sfx.bad(); },
-  refused(e, gone) { st = null; if (gone) { roomCode = ''; history.replaceState(null, '', '/'); } showHome(); toast(e, true); },
+  refused(e, gone) { st = null; if (voice.on) void voice.toggle(); if (gone) { roomCode = ''; history.replaceState(null, '', '/'); } showHome(); toast(e, true); },
   chat(m) {
     chat.add(m); if (m.id !== me.id) sfx.msg();
     const c = stage.character(m.id), n = PHRASES.indexOf(m.text);
@@ -48,7 +48,7 @@ const net = new Net({
   rtc: (from, data) => void voice.signal(from, data),
   audio: (b) => voice.packet(b),
   link(up) { linked = up; document.body.classList.toggle('offline', !up); if (!up) toast('Aloqa uzildi, qayta ulanmoqda…', true); },
-  kicked() { st = null; showHome(); toast('Siz bu xonada boshqa qurilmadan kirdingiz yoki xonadan chiqarildingiz', true); },
+  kicked() { st = null; if (voice.on) void voice.toggle(); showHome(); toast('Siz bu xonada boshqa qurilmadan kirdingiz yoki xonadan chiqarildingiz', true); },
 });
 const chat = new Chat(PHRASES, (text) => net.send({ t: 'chat', text }));
 const voice = new Voice((m) => net.send(m), (b) => net.bin(b));

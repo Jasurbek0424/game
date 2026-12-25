@@ -89,7 +89,19 @@ export class Room {
     const grace = this.game ? CLOSE_GAME_MS : CLOSE_LOBBY_MS;
     const wait = Math.max(0, ...this.members.filter((m) => !m.bot && !m.left).map((m) => m.awaySince + grace - Date.now()));
     if (wait) this.closeTimer = setTimeout(() => this.closeIfEmpty(), wait);
-    else { this.dispose(); this.onClose?.(); }
+    else this.close();
+  }
+
+  /** Xonani yopadi, ichida odam bo'lsa sababini aytib bosh sahifaga chiqaradi */
+  close(reason) {
+    for (const m of this.online) {
+      const ws = m.ws;
+      this.send(m, { t: 'refused', error: reason, gone: true });
+      m.ws = ws.member = null;
+      ws.close(4000);
+    }
+    this.dispose();
+    this.onClose?.();
   }
 
   remove(id) {

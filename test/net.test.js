@@ -180,7 +180,7 @@ test('o‘yin boshlangach kirgan odam tomoshabin, keyingi raunddan o‘ynaydi', 
 test('admin: xonalar ro‘yxati faqat kalit bilan, kartalar va tokenlarsiz', async () => {
   const run = async (port, env, f) => {
     const srv = spawn('node', ['server/index.js'], { env: { ...process.env, ADMIN_KEY: '', ...env, PORT: port } });
-    try { await new Promise((r) => srv.stdout.once('data', r)); await f((key) => fetch(`http://localhost:${port}/admin/rooms`, { headers: key ? { authorization: 'Bearer ' + key } : {} })); } finally { srv.kill(); }
+    try { await new Promise((r) => srv.stdout.once('data', r)); await f((key, path = '', method = 'GET') => fetch(`http://localhost:${port}/admin/rooms${path}`, { method, headers: key ? { authorization: 'Bearer ' + key } : {} })); } finally { srv.kill(); }
   };
   await Promise.all([
     run(PORT + 2, {}, async (get) => { for (const k of [null, '', 'undefined']) assert.equal((await get(k)).status, 404); }),
@@ -197,7 +197,19 @@ test('admin: xonalar ro‘yxati faqat kalit bilan, kartalar va tokenlarsiz', asy
       assert.deepEqual(room.members.map((m) => [m.bot, m.online, m.host]), [[false, true, true], [true, false, false]]);
       assert.equal(room.members[0].name, 'Ali');
       assert.ok(!text.includes(a.welcome.token) && !text.includes('hand'));
-      a.ws.close();
+      // yopish: kalitsiz bo'lmaydi, kalit bilan hamma chiqariladi va kod ishlamaydi
+      const { code, token } = a.welcome;
+      assert.equal((await get('xato', '/' + code, 'DELETE')).status, 401);
+      assert.equal((await get('maxfiy', '/' + code)).status, 405);
+      assert.equal((await (await get('maxfiy')).json()).length, 1);
+      assert.equal((await get('maxfiy', '/' + code, 'DELETE')).status, 204);
+      await until(() => a.refused && a.ws.readyState === 3);
+      assert.match(a.refused.error, /administrator/);
+      assert.deepEqual(await (await get('maxfiy')).json(), []);
+      const b = client({ name: 'Ali', code, token }, PORT + 3);
+      await until(() => b.refused);
+      b.ws.close();
+      assert.equal((await get('maxfiy', '/' + code, 'DELETE')).status, 204);
     }),
   ]);
 });
