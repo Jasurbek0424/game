@@ -31,6 +31,7 @@ Chiqqan `https://….trycloudflare.com` manzilini telefonda oching, xona yaratin
 | O'zgaruvchi | Nima uchun |
 |---|---|
 | `PORT` | standart 3000 |
+| `ADMIN_KEY` | ixtiyoriy, uzun tasodifiy kalit. Berilsa `/admin` sahifasida ochiq xonalar va ulardagi odamlar ko'rinadi |
 | `TURN_URL`, `TURN_USER`, `TURN_PASS` | ixtiyoriy, o'z TURN serveringiz |
 
 ## Tuzilishi
@@ -47,6 +48,7 @@ client/src/voice.ts      ovoz: WebRTC, ulanmasa server orqali
 client/src/hand.ts       qo'ldagi kartalar, barmoq harakatlari
 client/src/chat.ts       yozma chat, har raundda tozalanadi
 client/src/main.ts       ekranlar
+public/admin.html     admin sahifasi: ochiq xonalar ro'yxati
 tools/uno-cards.html  public/uno.webp ni chizadigan sahifa
 test/                 qoida va tarmoq testlari (npm test)
 ```

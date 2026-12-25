@@ -15,11 +15,21 @@ const ice = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:
 if (process.env.TURN_URL) ice.push({ urls: process.env.TURN_URL.split(','), username: process.env.TURN_USER, credential: process.env.TURN_PASS });
 
 const rooms = new Map();
+const sha = (s) => crypto.createHash('sha256').update(s).digest();
+const ADMIN = process.env.ADMIN_KEY ? sha('Bearer ' + encodeURIComponent(process.env.ADMIN_KEY)) : null; // kalit berilmasa admin sahifasi o'chiq
 const server = http.createServer((req, res) => {
   let p;
   try { p = decodeURIComponent(new URL(req.url, 'http://x').pathname); } catch { res.writeHead(400).end(); return; }
   if (p === '/healthz') { res.end('ok'); return; }
   if (p === '/ice') { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(ice)); return; }
+  if (p === '/admin/rooms') {
+    if (!ADMIN) { res.writeHead(404).end(); return; }
+    if (!crypto.timingSafeEqual(sha(req.headers.authorization ?? ''), ADMIN)) { res.writeHead(401).end(); return; }
+    res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+    res.end(JSON.stringify([...rooms.values()].map((r) => r.summary())));
+    return;
+  }
+  if (p === '/admin') p = '/admin.html';
   let file = path.join(DIST, p);
   if (file !== DIST && !file.startsWith(DIST + path.sep)) { res.writeHead(403).end(); return; }
   if (!path.extname(file)) file = path.join(DIST, 'index.html'); // /ABCD xona havolasi

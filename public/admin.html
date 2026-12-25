@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Ochiq xonalar — admin</title>
+<link rel="icon" href="/icon.png">
+<style>
+:root { --ink: #0c1415; --panel: #13201f; --line: #2c3f3c; --text: #f3efe4; --mute: #a5b5ae; --red: #c9283e; --gold: #eebb55; --ok: #59c08a; color-scheme: dark; font-family: system-ui, sans-serif; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--ink); color: var(--text); }
+main { max-width: 720px; margin: 0 auto; padding: 24px 16px 48px; }
+header { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+h1 { margin: 0; font-size: 26px; }
+p { color: var(--mute); margin: 6px 0 18px; line-height: 1.4; }
+button, input { font: inherit; color: inherit; min-height: 46px; border-radius: 12px; padding: 0 16px; }
+button { border: 0; background: #24373a; font-weight: 600; cursor: pointer; }
+form button { background: var(--red); color: #fff; }
+input { border: 2px solid var(--line); background: var(--panel); flex: 1; min-width: 0; }
+form { display: flex; gap: 10px; }
+:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
+.bad { color: #ff9aa6; }
+.room { background: var(--panel); border-radius: 18px; padding: 16px; margin-bottom: 12px; }
+.room h2 { margin: 0; font-size: 22px; color: var(--gold); letter-spacing: .06em; }
+.room p { margin: 2px 0 10px; font-size: 14px; }
+ul { list-style: none; margin: 0; padding: 0; }
+li { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-top: 1px solid var(--line); }
+li img { width: 34px; height: 34px; border-radius: 50%; }
+li b { flex: 1; min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
+li span { color: var(--mute); font-size: 14px; text-align: right; }
+li.on span { color: var(--ok); }
+li.off { opacity: .6; }
+</style>
+</head>
+<body>
+<main>
+  <header><h1>Ochiq xonalar</h1><button id="out" hidden>Chiqish</button></header>
+  <p id="info" role="status"></p>
+  <form id="login" hidden><input id="key" type="password" placeholder="Admin kaliti" aria-label="Admin kaliti" autocomplete="current-password" required><button>Kirish</button></form>
+  <div id="rooms"></div>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const el = (tag, cls, ...kids) => { const e = document.createElement(tag); if (cls) e.className = cls; e.append(...kids); return e; };
+let key = '';
+try { key = localStorage.getItem('108.admin') || ''; } catch { /* xususiy rejim */ }
+const save = () => { try { key ? localStorage.setItem('108.admin', key) : localStorage.removeItem('108.admin'); } catch { /* shart emas */ } };
+const info = (text, bad) => { $('info').textContent = text; $('info').className = bad ? 'bad' : ''; };
+
+function ask(text, bad) {
+  key = ''; save();
+  $('rooms').replaceChildren(); $('login').hidden = false; $('out').hidden = true;
+  info(text, bad);
+}
+const ago = (ms) => { const m = Math.floor(ms / 60000); return m < 1 ? 'hozirgina ochilgan' : m < 60 ? `${m} daqiqa oldin ochilgan` : `${Math.floor(m / 60)} soat ${m % 60} daqiqa oldin ochilgan`; };
+const phase = (r) => (!r.phase ? 'lobbida kutyapti' : r.phase === 'gameEnd' ? 'o‘yin tugagan' : r.phase === 'roundEnd' ? `${r.round}-raund tugadi` : `${r.round}-raund ketyapti`);
+const status = (m) => (m.bot ? 'bot' : m.left ? 'chiqib ketgan' : !m.online ? 'aloqada emas' : m.pending ? 'tomoshabin' : 'onlayn');
+
+function show(rooms) {
+  $('login').hidden = true; $('out').hidden = false;
+  const people = rooms.reduce((n, r) => n + r.members.filter((m) => m.online).length, 0);
+  info(rooms.length ? `${rooms.length} ta xona, ${people} kishi onlayn` : 'Hozir ochiq xona yo‘q');
+  $('rooms').replaceChildren(...rooms.map((r) => el('section', 'room',
+    el('h2', '', r.code),
+    el('p', '', `${r.game === 'uno' ? 'UNO' : '108'}, ${phase(r)}, ${ago(r.age)}`),
+    el('ul', '', ...r.members.map((m) => {
+      const img = el('img'); img.src = `/faces/${m.avatar}.webp`; img.alt = '';
+      return el('li', m.bot ? '' : m.online ? 'on' : 'off', img, el('b', '', m.name), el('span', '', (m.host ? 'xona egasi, ' : '') + status(m)));
+    })))));
+}
+
+async function load() {
+  if (!key) return;
+  const used = key;
+  try {
+    const r = await fetch('/admin/rooms', { headers: { authorization: 'Bearer ' + encodeURIComponent(used) }, cache: 'no-store' });
+    if (used !== key) return; // shu orada chiqib ketgan
+    if (r.status === 401) return ask('Kalit noto‘g‘ri', true);
+    if (r.status === 404) return ask('Serverda admin kaliti sozlanmagan (ADMIN_KEY)', true);
+    if (!r.ok) throw new Error(r.status);
+    const data = await r.json();
+    if (used !== key) return;
+    save(); show(data);
+  } catch { if (used === key) info('Serverga ulanib bo‘lmadi, qayta urinilmoqda…', true); }
+}
+$('login').addEventListener('submit', (e) => { e.preventDefault(); key = $('key').value.trim(); $('key').value = ''; load(); });
+$('out').addEventListener('click', () => ask('Admin kalitini kiriting'));
+document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
+setInterval(() => { if (!document.hidden) load(); }, 5000);
+if (key) load(); else ask('Admin kalitini kiriting');
+</script>
+</body>
+</html>

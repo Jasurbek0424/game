@@ -176,3 +176,28 @@ test('o‘yin boshlangach kirgan odam tomoshabin, keyingi raunddan o‘ynaydi', 
     assert.ok(!c.pending && !r.members.includes(d));
   } finally { r.dispose(); }
 });
+
+test('admin: xonalar ro‘yxati faqat kalit bilan, kartalar va tokenlarsiz', async () => {
+  const run = async (port, env, f) => {
+    const srv = spawn('node', ['server/index.js'], { env: { ...process.env, ADMIN_KEY: '', ...env, PORT: port } });
+    try { await new Promise((r) => srv.stdout.once('data', r)); await f((key) => fetch(`http://localhost:${port}/admin/rooms`, { headers: key ? { authorization: 'Bearer ' + key } : {} })); } finally { srv.kill(); }
+  };
+  await Promise.all([
+    run(PORT + 2, {}, async (get) => { for (const k of [null, '', 'undefined']) assert.equal((await get(k)).status, 404); }),
+    run(PORT + 3, { ADMIN_KEY: 'maxfiy' }, async (get) => {
+      for (const k of [null, 'xato']) assert.equal((await get(k)).status, 401);
+      assert.deepEqual(await (await get('maxfiy')).json(), []);
+      const a = client({ name: 'Ali', avatar: 'm1', game: 'uno' }, PORT + 3);
+      await until(() => a.state);
+      a.send({ t: 'bot' });
+      a.send({ t: 'start' });
+      await until(() => a.state.game);
+      const text = await (await get('maxfiy')).text(), [room] = JSON.parse(text);
+      assert.deepEqual([room.code, room.game, room.phase, room.round], [a.welcome.code, 'uno', 'play', 1]);
+      assert.deepEqual(room.members.map((m) => [m.bot, m.online, m.host]), [[false, true, true], [true, false, false]]);
+      assert.equal(room.members[0].name, 'Ali');
+      assert.ok(!text.includes(a.welcome.token) && !text.includes('hand'));
+      a.ws.close();
+    }),
+  ]);
+});

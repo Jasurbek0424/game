@@ -32,6 +32,7 @@ export class Room {
     this.timer = null;
     this.seq = 0;
     this.closeTimer = null;
+    this.createdAt = Date.now();
     this.nextNum = 1;
     this.chat = []; // shu raunddagi xabarlar: {id, name, avatar, text}
   }
@@ -265,6 +266,14 @@ export class Room {
       })),
       game: this.game ? this.G.view(this.game, m.id) : null,
       events,
+    };
+  }
+
+  /** Admin sahifasi uchun: kartalar va tokenlarsiz */
+  summary() {
+    return {
+      code: this.code, game: this.G.meta.id, phase: this.game?.phase ?? null, round: this.game?.round ?? 0, age: Date.now() - this.createdAt,
+      members: this.members.map((m) => ({ name: m.name, avatar: m.avatar, bot: !!m.bot, online: !!m.ws, left: !!m.left, pending: !!m.pending, host: m.id === this.host })),
     };
   }
 
