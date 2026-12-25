@@ -53,6 +53,8 @@ test/                 qoida va tarmoq testlari (npm test)
 
 Barcha qarorlarni server qiladi. Har o'yinchiga faqat o'z kartalari yuboriladi.
 
+O'yindan chiqqan odam o'rniga bot o'ynaydi. Xonada real odam qolmasa xona yopiladi: hamma o'zi chiqqan bo'lsa darrov, aloqa uzilgan bo'lsa o'yinda 1 daqiqa, lobbida 15 daqiqa kutib.
+
 ## UNO
 
 O'yin kirish ekranida tanlanadi, xona egasi uni lobbida ham almashtira oladi, har birining sozlamasi alohida. Standart qoidalardan farqlari: +2 va +4 ni ustiga tashlab o'tkazsa bo'ladi (sozlamada o'chiriladi), +4 ga e'tiroz bildirish yo'q (server noto'g'ri +4 ni o'zi qabul qilmaydi), birinchi ochilgan karta doim raqam.

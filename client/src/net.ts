@@ -52,8 +52,8 @@ export class Net {
       else if (m.t === 'rtc') this.h.rtc(m.from, m.data);
     };
     ws.onclose = (e) => {
+      if (!this.join) return; // o'zi chiqqan
       if (e.code === 4001 || e.code === 4002) { this.join = null; this.h.kicked(); return; }
-      if (!this.join) return;
       this.h.link(false);
       this.timer = window.setTimeout(() => this.open(), Math.min(6000, 400 * 2 ** this.retry++));
     };

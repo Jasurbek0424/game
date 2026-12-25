@@ -14,11 +14,14 @@ export const AVATARS = ['m1', 'm2', 'm3', 'm4', 'm5', 'm6', 'f1', 'f2', 'f3', 'f
 const CHAT_LEN = 120, CHAT_KEEP = 100;
 const AWAY_MS = 12_000; // uzilgan o'yinchini shuncha kutamiz
 const NEXT_ROUND_MS = 20_000;
+// hamma uzilib qolsa (sahifa yangilash, telefon qulfi) qaytishini shuncha kutib, keyin xonani yopamiz
+const CLOSE_GAME_MS = 60_000;
+const CLOSE_LOBBY_MS = 15 * 60_000; // havola yuborish uchun boshqa ilovaga o'tgan egasi ulgursin
 
 export class Room {
-  constructor(code, onEmpty, game) {
+  constructor(code, onClose, game) {
     this.code = code;
-    this.onEmpty = onEmpty;
+    this.onClose = onClose;
     this.G = gameOf(game) ?? game108;
     this.options = { ...this.G.defaultOptions, turnTime: 45 };
     this.saved = {}; // boshqa o'yinga o'tilganda avvalgisining sozlamalari
@@ -28,7 +31,7 @@ export class Room {
     this.deadline = null;
     this.timer = null;
     this.seq = 0;
-    this.emptySince = Date.now();
+    this.closeTimer = null;
     this.nextNum = 1;
     this.chat = []; // shu raunddagi xabarlar: {id, name, avatar, text}
   }
@@ -40,6 +43,7 @@ export class Room {
     if (m) {
       if (m.ws && m.ws !== ws) { m.ws.member = null; m.ws.close(4001, 'replaced'); }
     } else {
+      if (this.game && this.game.phase !== 'gameEnd' && !this.online.length) return { error: 'Bu xonada hech kim qolmagan. Boshqa xona ochishingiz mumkin.' };
       if (this.members.length >= this.G.meta.maxPlayers) {
         const bot = this.members.find((x) => x.bot && !this.game);
         if (!bot) return { error: 'Xona to‘la (6 kishi)' };
@@ -52,13 +56,14 @@ export class Room {
     m.name = name || m.name || 'Mehmon';
     m.avatar = AVATARS.includes(avatar) ? avatar : m.avatar ?? 'm1';
     m.ws = ws;
+    m.left = false;
     m.mic = false;
     m.num = this.nextNum = (this.nextNum % 250) + 1; // ovoz paketlaridagi yuboruvchi raqami
     m.cid = crypto.randomBytes(4).toString('hex'); // har ulanishga yangi, WebRTC shunga bog'lanadi
     ws.member = m;
     ws.room = this;
     if (!this.host || !this.members.find((x) => x.id === this.host)?.ws) this.host = m.id;
-    this.emptySince = null;
+    clearTimeout(this.closeTimer);
     this.send(m, { t: 'welcome', you: m.id, token: m.token, code: this.code, cid: m.cid });
     this.send(m, { t: 'chats', list: this.chat });
     this.push([{ t: 'joined', id: m.id }]);
@@ -70,10 +75,20 @@ export class Room {
     const m = ws.member;
     if (!m || m.ws !== ws) return;
     m.ws = null; m.mic = false; m.awaySince = Date.now();
-    if (!this.online.length) this.emptySince = Date.now();
-    else if (this.host === m.id) this.host = this.online[0].id;
+    if (this.online.length && this.host === m.id) this.host = this.online[0].id;
     this.push([{ t: 'left', id: m.id }]);
     this.schedule();
+    this.closeIfEmpty();
+  }
+
+  /** Real odam qolmasa xonani yopadi: hamma o'zi chiqqan bo'lsa darrov, aloqasi uzilgan bo'lsa kutib */
+  closeIfEmpty() {
+    clearTimeout(this.closeTimer);
+    if (this.online.length) return;
+    const grace = this.game ? CLOSE_GAME_MS : CLOSE_LOBBY_MS;
+    const wait = Math.max(0, ...this.members.filter((m) => !m.bot && !m.left).map((m) => m.awaySince + grace - Date.now()));
+    if (wait) this.closeTimer = setTimeout(() => this.closeIfEmpty(), wait);
+    else { this.dispose(); this.onClose?.(); }
   }
 
   remove(id) {
@@ -82,7 +97,7 @@ export class Room {
     this.members.splice(this.members.indexOf(m), 1);
     if (m.ws) { m.ws.member = null; m.ws.close(4002, 'removed'); }
     if (this.host === id) this.host = this.online[0]?.id ?? null;
-    if (!this.online.length) this.emptySince = Date.now();
+    this.closeIfEmpty();
   }
 
   handle(m, msg) {
@@ -162,10 +177,11 @@ export class Room {
         m.relay = Array.isArray(msg.to) ? msg.to.slice(0, 6) : [];
         return;
       case 'leave':
-        if (this.game && this.game.phase !== 'gameEnd') { m.ws.close(4000); return; }
+        // o'yinda qatnashayotganning o'rni qoladi (bot o'ynaydi), tomoshabin esa butunlay chiqadi
+        if (this.game && this.game.phase !== 'gameEnd' && !m.pending) { m.left = true; m.ws.close(4000); return; }
         this.remove(m.id);
         this.push([]);
-        return;
+        return this.schedule();
     }
   }
 
@@ -190,7 +206,7 @@ export class Room {
 
   nextRound() {
     this.chat = [];
-    for (const m of this.members) if (m.pending) { this.G.addPlayer(this.game, m.id); m.pending = false; }
+    for (const m of this.members) if (m.pending && m.ws) { this.G.addPlayer(this.game, m.id); m.pending = false; }
     this.after(this.G.startRound(this.game));
   }
 
@@ -254,5 +270,5 @@ export class Room {
 
   all(msg) { for (const m of this.online) this.send(m, msg); }
   send(m, msg) { if (m.ws?.readyState === 1) m.ws.send(JSON.stringify(msg)); }
-  dispose() { clearTimeout(this.timer); }
+  dispose() { clearTimeout(this.timer); clearTimeout(this.closeTimer); }
 }

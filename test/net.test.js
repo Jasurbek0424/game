@@ -5,8 +5,8 @@ import WebSocket from 'ws';
 import { Room } from '../server/room.js';
 
 const PORT = 3999;
-function client(msg) {
-  const ws = new WebSocket(`ws://localhost:${PORT}/ws`);
+function client(msg, port = PORT) {
+  const ws = new WebSocket(`ws://localhost:${port}/ws`);
   const c = { ws, state: null, bin: [], send: (m) => ws.send(JSON.stringify(m)) };
   ws.on('open', () => c.send({ t: 'join', ...msg }));
   ws.on('message', (d, b) => {
@@ -95,5 +95,84 @@ test('chat har raund boshida tozalanadi', () => {
     r.handle(a, { t: 'next' });
     assert.equal(r.game.round, 2);
     assert.equal(r.chat.length, 0);
+  } finally { r.dispose(); }
+});
+
+test('hamma chiqib ketsa xona yopiladi va havola ishlamaydi', async () => {
+  const port = PORT + 1;
+  const srv = spawn('node', ['server/index.js'], { env: { ...process.env, PORT: port } });
+  try {
+    await new Promise((r) => srv.stdout.once('data', r));
+    const a = client({ name: 'Ali', avatar: 'm1' }, port);
+    await until(() => a.state);
+    const { code, token } = a.welcome;
+    a.send({ t: 'bot' });
+    a.send({ t: 'start' });
+    await until(() => a.state.game);
+    a.send({ t: 'leave' });
+    await until(() => a.ws.readyState === 3);
+    for (const join of [{ code }, { code, token }]) {
+      const b = client({ name: 'Vali', ...join }, port);
+      await until(() => b.refused);
+      assert.equal(b.refused.gone, true);
+      assert.match(b.refused.error, /yopilgan/);
+      b.ws.close();
+    }
+  } finally { srv.kill(); }
+});
+
+const fakeRoom = (names) => {
+  const r = new Room('TEST', () => { r.closed = true; });
+  const sock = () => { const ws = { readyState: 1, bufferedAmount: 0, send() {}, close() { r.disconnect(ws); } }; return ws; };
+  r.enter = (name, token) => r.join(sock(), { name, token });
+  return [r, ...names.map((n) => r.enter(n).member)];
+};
+
+test('aloqa uzilsa xona kutadi: egasi qaytadi, begona kirolmaydi, keyin yopiladi', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1e12 });
+  const [r, a, b] = fakeRoom(['Ali', 'Vali']);
+  r.handle(a, { t: 'start' });
+  r.handle(b, { t: 'leave' });
+  assert.ok(!r.closed);
+  r.disconnect(a.ws);
+  const moves = r.game.moves;
+  t.mock.timers.tick(50_000);
+  assert.equal(r.game.moves, moves); // hech kim yo'q, botlar o'ynamaydi
+  assert.ok(r.enter('Begona').error);
+  assert.equal(r.enter('Ali', a.token).member, a);
+  t.mock.timers.tick(50_000);
+  assert.ok(!r.closed);
+  r.disconnect(a.ws);
+  t.mock.timers.tick(59_000);
+  assert.ok(!r.closed);
+  t.mock.timers.tick(2_000);
+  assert.ok(r.closed);
+});
+
+test('lobbida: uzilgan ega uchun kutadi, o‘zi chiqsa darrov yopiladi', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1e12 });
+  const [r, a] = fakeRoom(['Ali']);
+  r.handle(a, { t: 'bot' });
+  r.disconnect(a.ws);
+  t.mock.timers.tick(10 * 60_000);
+  assert.ok(!r.closed);
+  r.enter('Ali', a.token);
+  r.handle(a, { t: 'leave' });
+  assert.ok(r.closed);
+});
+
+test('o‘yin boshlangach kirgan odam tomoshabin, keyingi raunddan o‘ynaydi', () => {
+  const [r, a] = fakeRoom(['Ali', 'Vali']);
+  try {
+    r.handle(a, { t: 'start' });
+    const c = r.enter('Sami').member, d = r.enter('Olim').member, e = r.enter('Nodir').member;
+    assert.ok(c.pending && !r.game.players.some((p) => p.id === c.id));
+    r.handle(d, { t: 'leave' }); // chiqib ketgan tomoshabin o'yinga qo'shilmaydi
+    r.disconnect(e.ws); // uzilgani ham
+    r.game.phase = 'roundEnd';
+    r.handle(a, { t: 'next' });
+    const ids = r.game.players.map((p) => p.id);
+    assert.ok(ids.includes(c.id) && !ids.includes(d.id) && !ids.includes(e.id));
+    assert.ok(!c.pending && !r.members.includes(d));
   } finally { r.dispose(); }
 });

@@ -44,7 +44,7 @@ const LETTERS = 'ABCDEFGHJKLMNPQRSTUVXYZ';
 function newRoom(game) {
   let code;
   do code = Array.from({ length: 4 }, () => LETTERS[crypto.randomInt(LETTERS.length)]).join(''); while (rooms.has(code));
-  const r = new Room(code, undefined, game);
+  const r = new Room(code, () => rooms.delete(code), game);
   rooms.set(code, r);
   return r;
 }
@@ -71,7 +71,7 @@ wss.on('connection', (ws) => {
       let room;
       if (msg.code) {
         room = rooms.get(String(msg.code).toUpperCase());
-        if (!room) return fail('Bunday xona topilmadi. Kodni tekshiring yoki yangi xona oching.', true);
+        if (!room) return fail('Bu xona yopilgan yoki kod xato. Boshqa xona ochishingiz mumkin.', true);
       } else {
         if (rooms.size >= 500) return fail('Server band, birozdan keyin urinib ko‘ring');
         room = newRoom(msg.game);
@@ -87,7 +87,6 @@ wss.on('connection', (ws) => {
 
 setInterval(() => {
   for (const ws of wss.clients) { if (!ws.alive) { ws.terminate(); continue; } ws.alive = false; ws.ping(); }
-  for (const [code, r] of rooms) if (r.emptySince && Date.now() - r.emptySince > 15 * 60_000) { r.dispose(); rooms.delete(code); }
 }, 15_000);
 
 server.listen(PORT, () => console.log(`108 tayyor: http://localhost:${PORT}`));
