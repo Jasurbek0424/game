@@ -66,6 +66,10 @@ O'yin kirish ekranida tanlanadi, xona egasi uni lobbida ham almashtira oladi, ha
 
 Qo'shiladigan (podkidnoy) Durak, 36 karta. «O'tkazish» (perevodnoy) lobbida yoqiladi. Navbat bitta odamda turadi, lekin stolda bor raqamni navbatsiz ham qo'shsa bo'ladi. Belgilangan marta durak bo'lgan odam o'yinni yutqazadi.
 
+## Neon poyga (1-bosqich)
+
+Hozircha bitta yo'l va botlar bilan, serversiz: `client/src/race/`, faqat tanlanganda yuklanadi. `sim.ts` sof hisob (yo'l, harakat, botlar), `world.ts` sahna, `race.ts` ekranlar. Kuchsiz telefonlar uchun soya, bloom va blur ishlatilmaydi, kadr kechiksa tiniqlik va binolar soni o'zi kamayadi. Poyga testi TypeScript faylni to'g'ridan-to'g'ri o'qiydi, unga Node 22.18 yoki yangirog'i kerak.
+
 ## Yangi o'yin qo'shish
 
 `server/games/` da 108 bilan bir xil funksiyalarni yozing (`meta`, `defaultOptions`, `cleanOptions`, `createGame`, `startRound`, `act`, `autoMove`, `view`, `addPlayer`, `removePlayer`, `current`) va `server/room.js` dagi `GAMES` ga qo'shing. Klientda karta rasmining o'rni (`dom.ts` dagi `cell`), lobbi va qoidalar matni (`main.ts`) kerak bo'ladi.

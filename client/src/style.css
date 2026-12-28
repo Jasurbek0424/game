@@ -33,10 +33,11 @@ button { cursor: pointer; touch-action: manipulation; }
 .brand { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; } .brand h1 small { font-size: 20px; font-weight: 600; letter-spacing: 0; color: var(--mute); }
 .brand h1 { margin: 0; font-size: 36px; line-height: 1; font-weight: 800; letter-spacing: -.04em; color: var(--gold); }
 .brand p { margin: 0; color: var(--mute); line-height: 1.25; }
-.games { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; flex: none; }
+.games { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; flex: none; }
 .game { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; height: 100px; padding: 0 6px; border: 3px solid transparent; border-radius: 18px; background: #24373a; overflow: hidden; } .game[aria-checked=true] { border-color: var(--gold); } .game b { font-size: 18px; font-weight: 800; line-height: 1.1; }
 .home > * { flex: none; } .home { max-height: 82dvh; }
 @media (max-height: 700px) { .home { gap: 10px; padding-top: 14px; } .home .brand p { display: none; } .home .game { height: 88px; } }
+.fan > .ic { width: 58px; height: 53px; color: #25d3f5; stroke-width: 1.4; }
 .fan { display: flex; padding-top: 4px; } .fan .card { width: 38px; height: 53px; flex: none; rotate: -7deg; box-shadow: -1px 1px 4px rgba(0,0,0,.4); } .fan .card + .card { margin-left: -18px; rotate: 8deg; }
 .field { height: 52px; border-radius: 14px; border: 1.5px solid var(--line); background: #0d1817; padding: 0 16px; font-size: 17px; width: 100%; user-select: text; -webkit-user-select: text; }
 .field::placeholder { color: #7f918b; }

@@ -122,11 +122,11 @@ test('xona egasi o‘yin paytida odam va botni chiqaradi', () => {
 
 test('vaqt tugasa onlayn odam uchun mast yoki rang tanlanmaydi', (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1e12 });
-  for (const [game, hand, top, suit] of [['108', ['SQ', 'HQ'], 'S6', 'S'], ['uno', ['WW1', 'WW2'], 'R51', 'R']]) {
+  for (const [game, hand, top, suit, deck] of [['108', ['SQ', 'HQ'], 'S6', 'S', ['D9', 'H9', 'C9']], ['uno', ['WW1', 'WW2'], 'R51', 'R', ['B71', 'B81', 'G91']]]) {
     const [r, a, b] = room(game, 2);
     r.handle(a, { t: 'start' });
     const g = r.game, p = g.players[g.turn], m = p.id === a.id ? a : b;
-    p.hand = [...hand]; g.discard = [top]; g.suit = suit;
+    p.hand = [...hand]; g.discard = [top]; g.suit = suit; g.deck = deck; // olingan karta mos kelmaydi, navbat cho'zilmaydi
     t.mock.timers.tick(48_000);
     assert.ok(hand.every((c) => p.hand.includes(c)));
     // bajarilayotgan navbat uchun klientga ham haqiqiy qolgan vaqt boradi

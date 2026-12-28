@@ -22,7 +22,7 @@ const me = { id: '', cid: '', name: store.get('name') ?? '', avatar: store.get('
 let st: State | null = null;
 let linked = true;
 const uno = () => st?.kind === 'uno', durak = () => st?.kind === 'durak';
-const TITLE: Record<string, string> = { 108: '108', uno: 'UNO', durak: 'Durak' };
+const TITLE: Record<string, string> = { 108: '108', uno: 'UNO', durak: 'Durak', race: 'Neon poyga' };
 let pick = Object.hasOwn(TITLE, store.get('game') ?? '') ? store.get('game')! : '108'; // yangi xona qaysi o‘yin bilan ochiladi
 let roomCode = (location.pathname.match(/^\/([A-Za-z]{4})$/)?.[1] ?? '').toUpperCase();
 
@@ -101,6 +101,19 @@ async function share() {
   } catch (e) { if ((e as Error).name !== 'AbortError') toast(url, true); }
 }
 
+// ---------- poyga ----------
+let racing = false;
+async function race() {
+  if (racing) return;
+  racing = true; toast('Yuklanmoqda…');
+  try {
+    const { openRace } = await import('./race/race');
+    stage.sleep(true); document.body.classList.add('racing'); toastEl.className = '';
+    const done = () => { racing = false; document.body.classList.remove('racing'); stage.sleep(false); showHome(); };
+    try { const r = openRace({ name: me.name, onExit: done }); if (location.hash === '#sinov') Object.assign(window, { race: r }); } catch (e) { document.querySelector('.race')?.remove(); done(); throw e; }
+  } catch (e) { racing = false; console.error(e); toast('Poygani ochib bo‘lmadi. Internetni tekshirib, qayta urinib ko‘ring', true); }
+}
+
 // ---------- bosh sahifa ----------
 function showHome() {
   plates.replaceChildren(); plateMap.clear(); closeModal(); chat.show(false); gameUi = null; lobbyUi = null;
@@ -111,16 +124,17 @@ function showHome() {
     me.name = inp.value.trim();
     if (!me.name) { inp.focus(); toast('Avval ismingizni yozing', true); return; }
     store.set('name', me.name); store.set('avatar', me.avatar);
+    if (!code && pick === 'race') return void race();
     toast('Ulanmoqda…');
     net.connect({ name: me.name, avatar: me.avatar, game: pick, code: code || undefined, token: code ? store.get('token.' + code) : undefined });
   };
   const open = h('button.btn.main', { onclick: () => go('') });
-  const games = h('div.games', { role: 'radiogroup', 'aria-label': 'O‘yin' }, [['108', '108', ['S8', 'HA']], ['uno', 'UNO', ['R71', 'WF1']], ['durak', 'Durak', ['S6', 'HK']]].map(([id, t, cards]) =>
-    h('button.game', { role: 'radio', 'data-id': id, onclick: () => choose(id as string) }, h('span.fan', { 'aria-hidden': 'true' }, (cards as string[]).map((c) => cardEl(c, 'i'))), h('b', {}, t as string))));
+  const games = h('div.games', { role: 'radiogroup', 'aria-label': 'O‘yin' }, [['108', '108', ['S8', 'HA']], ['uno', 'UNO', ['R71', 'WF1']], ['durak', 'Durak', ['S6', 'HK']], ['race', 'Poyga', []]].map(([id, t, cards]) =>
+    h('button.game', { role: 'radio', 'data-id': id, onclick: () => choose(id as string) }, h('span.fan', { 'aria-hidden': 'true' }, id === 'race' ? icon('car') : (cards as string[]).map((c) => cardEl(c, 'i'))), h('b', {}, t as string))));
   const choose = (id: string) => {
     pick = id; store.set('game', id);
     games.querySelectorAll<HTMLElement>('.game').forEach((x) => x.setAttribute('aria-checked', String(x.dataset.id === id)));
-    open.textContent = `${TITLE[id]} xonasini ochish`;
+    open.textContent = id === 'race' ? 'Mashina tanlash' : `${TITLE[id]} xonasini ochish`;
   };
   choose(pick);
   const strip = h('div.avatars', { role: 'radiogroup', 'aria-label': 'Personaj' }, AVATARS.map((a) =>

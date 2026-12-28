@@ -87,9 +87,13 @@ export class Stage {
     this.gestures();
     new ResizeObserver(() => this.resize()).observe(canvas.parentElement!);
     this.resize();
-    document.addEventListener('visibilitychange', () => { this.running = !document.hidden; if (this.running) { this.clock.reset(); this.renderer.setAnimationLoop(this.tick); } else this.renderer.setAnimationLoop(null); });
+    document.addEventListener('visibilitychange', () => { this.running = !document.hidden && !this.asleep; if (this.running) { this.clock.reset(); this.renderer.setAnimationLoop(this.tick); } else this.renderer.setAnimationLoop(null); });
     this.renderer.setAnimationLoop(this.tick);
   }
+
+  private asleep = false;
+  /** Poyga paytida stol umuman chizilmaydi */
+  sleep(on: boolean) { this.asleep = on; this.clock.reset(); this.renderer.setAnimationLoop(on ? null : this.tick); }
 
   private cardMat(url: string) {
     const tex = new THREE.TextureLoader().load(url);

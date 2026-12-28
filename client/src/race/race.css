@@ -1,0 +1,29 @@
+/* Blur, backdrop-filter va katta soyalar ataylab yo'q: ular kuchsiz telefonda kadrni sekinlashtiradi */
+.racing #stage, .racing #plates, .racing #ui, .racing .live { display: none; }
+.race { position: fixed; inset: 0; z-index: 60; background: #150b2e; overflow: hidden; touch-action: none; }
+.rgl { width: 100%; height: 100%; display: block; }
+.rui { position: absolute; inset: 0; pointer-events: none; } .rui button { pointer-events: auto; }
+.race h2 { margin: 0; font-size: 28px; line-height: 1.1; letter-spacing: -.01em; }
+.rtop { position: absolute; top: calc(var(--st) + 8px); left: calc(10px + var(--sl)); right: calc(10px + var(--sr)); display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.rtop > b { font-size: 18px; } .rtop > span { min-width: 48px; text-align: right; font-size: 14px; color: #d8d2ff; font-variant-numeric: tabular-nums; }
+.rbtn { width: 48px; height: 48px; flex: none; border: 0; border-radius: 50%; background: rgba(12,7,32,.72); display: grid; place-items: center; }
+.garage { position: absolute; left: 0; right: 0; bottom: 0; max-width: 480px; margin: 0 auto; padding: 18px 18px calc(18px + var(--sb)); display: grid; gap: 14px; background: #150d2c; border-radius: 24px 24px 0 0; pointer-events: auto; }
+.garage p { margin: 0; text-align: center; color: #b9b1dd; }
+.pickcar { display: flex; align-items: center; justify-content: space-between; } .pickcar .rbtn { background: #2a1d52; }
+.stats { display: grid; gap: 9px; } .stat { display: grid; grid-template-columns: 92px 1fr; align-items: center; font-size: 15px; } .stat i { height: 8px; border-radius: 4px; background: #2a1d52; overflow: hidden; } .stat b { display: block; height: 100%; background: #25d3f5; transform-origin: left; transition: transform .2s; }
+.hud { align-items: flex-start; }
+.pos { display: flex; align-items: center; gap: 10px; background: rgba(12,7,32,.72); border-radius: 14px; padding: 6px 13px; font-variant-numeric: tabular-nums; } .pos div { display: grid; font-size: 14px; line-height: 1.3; color: #d8d2ff; } .place { font-size: 32px; line-height: 1; font-weight: 800; }
+.map { position: absolute; top: calc(var(--st) + 66px); right: calc(8px + var(--sr)); width: 104px; height: 104px; }
+.speed { position: absolute; left: 50%; translate: -50%; bottom: calc(150px + var(--sb)); display: flex; align-items: baseline; gap: 5px; font-size: 13px; color: #d8d2ff; background: rgba(12,7,32,.72); padding: 4px 12px 6px; border-radius: 12px; font-variant-numeric: tabular-nums; } .speed b { font-size: 28px; line-height: 1; color: #fff; min-width: 52px; text-align: right; }
+.big { position: absolute; left: 0; right: 0; top: 26%; text-align: center; font-weight: 800; font-size: 76px; line-height: 1; color: #fff; text-shadow: 0 3px 0 #150b2e; }
+.pads { position: absolute; left: calc(12px + var(--sl)); right: calc(12px + var(--sr)); bottom: calc(22px + var(--sb)); display: flex; justify-content: space-between; align-items: flex-end; gap: 10px; }
+.pad { flex: 1 1 0; max-width: 150px; height: 112px; border: 2px solid rgba(255,255,255,.28); border-radius: 26px; background: rgba(12,7,32,.5); display: grid; place-items: center; touch-action: none; } .pad .ic { width: 42px; height: 42px; } .pad.brake { max-width: 92px; height: 82px; color: #ff9aa6; } .pad.brake .ic { width: 32px; height: 32px; } .pad.on { background: rgba(255,255,255,.3); }
+.rmenu { position: absolute; left: 50%; top: 50%; translate: -50% -50%; width: min(400px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow-y: auto; touch-action: pan-y; display: grid; gap: 10px; padding: 20px; background: #150d2c; border-radius: 22px; pointer-events: auto; } .rmenu .btn, .garage .btn { justify-content: center; } .rmenu .btn:not(.main) { background: #2a1d52; } .rmenu p { margin: 0; color: #b9b1dd; } .rmenu .row .btn { padding: 0 8px; font-size: 15px; white-space: normal; line-height: 1.15; }
+.rlist { list-style: none; margin: 0; padding: 0; } .rlist li { display: grid; grid-template-columns: 24px 1fr auto 72px; align-items: center; gap: 8px; min-height: 38px; border-top: 1px solid #2a1d52; font-variant-numeric: tabular-nums; } .rlist small { color: #b9b1dd; font-size: 13.5px; } .rlist i { font-style: normal; text-align: right; } .rlist .me { color: #ffd166; font-weight: 700; }
+
+@media (orientation: landscape) and (max-height: 560px) {
+  .garage { left: auto; right: 0; width: min(370px, 50vw); margin: 0; border-radius: 24px 0 0 0; gap: 9px; padding-top: 14px; }
+  .pads { justify-content: flex-start; } .pad { flex: none; width: 104px; height: 100px; } .pad.brake { order: 3; margin-left: auto; width: 104px; max-width: none; height: 100px; } .pad.right { order: 2; }
+  .speed { bottom: calc(10px + var(--sb)); } .big { top: 18%; font-size: 60px; }
+}
+@media (hover: hover) and (pointer: fine) { .pads { display: none; } .speed { bottom: 24px; } }
