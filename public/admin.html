@@ -86,7 +86,7 @@ function show(rooms) {
   const people = rooms.reduce((n, r) => n + r.members.filter((m) => m.online).length, 0);
   info(rooms.length ? `${rooms.length} ta xona, ${people} kishi onlayn` : 'Hozir ochiq xona yo‘q');
   $('rooms').replaceChildren(...rooms.map((r) => el('section', 'room',
-    el('div', 'top', el('div', '', el('h2', '', r.code), el('p', '', `${{ uno: 'UNO', durak: 'Durak' }[r.game] ?? '108'}, ${phase(r)}, ${ago(r.age)}`)), closeBtn(r.code, 'Yopish', `${r.code} xonasini yopish`)),
+    el('div', 'top', el('div', '', el('h2', '', r.code), el('p', '', `${{ uno: 'UNO', durak: 'Durak', race: 'Poyga' }[r.game] ?? '108'}, ${phase(r)}, ${ago(r.age)}`)), closeBtn(r.code, 'Yopish', `${r.code} xonasini yopish`)),
     el('ul', '', ...r.members.map((m) => {
       const img = el('img'); img.src = `/faces/${m.avatar}.webp`; img.alt = '';
       return el('li', m.bot ? '' : m.online ? 'on' : 'off', img, el('b', '', m.name), el('span', '', (m.host ? 'xona egasi, ' : '') + status(m)), closeBtn(`${r.code}/${m.id}`, 'Chiqarish', `${m.name}ni chiqarish`));

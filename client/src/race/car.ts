@@ -1,7 +1,7 @@
 // Mashina modeli kodda yasaladi, fayl yuklanmaydi. Kuzov ko'ndalang kesimlar orqali silliq tortiladi,
 // yaltirash bitta kichik «shahar aksi» rasmidan olinadi. Bitta mashina 3 ta chizish, barcha g'ildiraklar birgalikda 1 ta.
 import * as THREE from 'three';
-import type { CarSpec } from './sim';
+import type { CarSpec } from '../../../server/race/sim.js';
 
 type V = number[];
 type Shape = {

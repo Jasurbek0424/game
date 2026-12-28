@@ -66,9 +66,14 @@ O'yin kirish ekranida tanlanadi, xona egasi uni lobbida ham almashtira oladi, ha
 
 Qo'shiladigan (podkidnoy) Durak, 36 karta. «O'tkazish» (perevodnoy) lobbida yoqiladi. Navbat bitta odamda turadi, lekin stolda bor raqamni navbatsiz ham qo'shsa bo'ladi. Belgilangan marta durak bo'lgan odam o'yinni yutqazadi.
 
-## Neon poyga (1-bosqich)
+## Neon poyga
 
-Hozircha bitta yo'l va botlar bilan, serversiz: `client/src/race/`, faqat tanlanganda yuklanadi. `sim.ts` sof hisob (yo'l, harakat, botlar), `world.ts` sahna, `race.ts` ekranlar. Kuchsiz telefonlar uchun soya, bloom va blur ishlatilmaydi, kadr kechiksa tiniqlik va binolar soni o'zi kamayadi. Poyga testi TypeScript faylni to'g'ridan-to'g'ri o'qiydi, unga Node 22.18 yoki yangirog'i kerak.
+Karta o'yinlari bilan bir xil xona: kod, ovoz, chat. 6 kishigacha, bo'sh joylarni botlar to'ldiradi. Uchta yo'l (shahar, tog', sohil), beshta mashina, uchta kuch (nitro, qalqon, zarba).
+
+- `server/race/sim.js`: sof hisob (yo'llar, harakat, botlar). Server ham, brauzer ham shu faylni ishlatadi, turlari `sim.d.ts` da. Yangi yo'l `TRACKS` ga nuqtalar bilan qo'shiladi, burilishi juda tik bo'lsa test aytadi.
+- `server/games/race.js`: sanoq, qutilar, kuchlar, natija. `meta.realtime` bo'lgani uchun xona navbat o'rniga soat bilan yuradi (sekundiga 20 marta).
+- Har kim o'z mashinasini o'zida hisoblaydi va joyini yuboradi, shuning uchun aloqa sekin bo'lsa ham rul kechikmaydi. Botlar va kuchlar serverda. 2,5 soniya xabar kelmasa mashinani server haydab turadi.
+- `client/src/race/`: `race.ts` ekranlar, `world.ts` sahna, `car.ts` mashina modeli, `power.ts` kuchlar ko'rinishi. Faqat poyga xonasida yuklanadi. Kuchsiz telefonlar uchun soya, bloom va blur ishlatilmaydi, kadr kechiksa tiniqlik va ko'rish masofasi o'zi kamayadi.
 
 ## Yangi o'yin qo'shish
 

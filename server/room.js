@@ -2,10 +2,12 @@ import crypto from 'node:crypto';
 import * as game108 from './games/108.js';
 import * as uno from './games/uno.js';
 import * as durak from './games/durak.js';
+import * as race from './games/race.js';
 
 // Yangi o'yin shu ro'yxatga bir xil interfeys bilan qo'shiladi:
 // meta, defaultOptions, cleanOptions, createGame, startRound, act, autoMove, view, addPlayer, removePlayer, current
-const GAMES = { 108: game108, uno, durak };
+// meta.realtime bo'lsa navbat yo'q, server soat bo'yicha yuradi: tick, message, snapshot, setPaused
+const GAMES = { 108: game108, uno, durak, race };
 const gameOf = (id) => (typeof id === 'string' && Object.hasOwn(GAMES, id) ? GAMES[id] : null);
 // navbatsiz ham bo'ladigan hodisalar, o'ylash vaqtini yangilamaydi
 const SIDE = ['joined', 'left', 'kicked', 'uno', 'caught', 'reshuffle'];
@@ -15,6 +17,7 @@ export const AVATARS = ['m1', 'm2', 'm3', 'm4', 'm5', 'm6', 'f1', 'f2', 'f3', 'f
 const CHAT_LEN = 120, CHAT_KEEP = 100;
 const AWAY_MS = 12_000; // uzilgan o'yinchini shuncha kutamiz
 const NEXT_ROUND_MS = 20_000;
+const TICK_MS = 50;
 // hamma uzilib qolsa (sahifa yangilash, telefon qulfi) qaytishini shuncha kutib, keyin xonani yopamiz
 const CLOSE_GAME_MS = 60_000;
 const CLOSE_LOBBY_MS = 15 * 60_000; // havola yuborish uchun boshqa ilovaga o'tgan egasi ulgursin
@@ -31,6 +34,7 @@ export class Room {
     this.game = null;
     this.deadline = null;
     this.timer = null;
+    this.loop = null;
     this.seq = 0;
     this.closeTimer = null;
     this.createdAt = Date.now();
@@ -68,6 +72,7 @@ export class Room {
     clearTimeout(this.closeTimer);
     this.send(m, { t: 'welcome', you: m.id, token: m.token, code: this.code, cid: m.cid });
     this.send(m, { t: 'chats', list: this.chat });
+    if (this.game?.paused) this.G.setPaused(this.game, false); // endi yolg'iz emas
     this.push([{ t: 'joined', id: m.id }]);
     this.schedule();
     return { member: m };
@@ -142,9 +147,20 @@ export class Room {
       case 'next':
         if (this.game?.phase === 'roundEnd') this.nextRound();
         return;
-      case 'lobby':
-        if (isHost && this.game?.phase === 'gameEnd') { this.game = null; this.push([]); this.schedule(); }
+      case 'lobby': // poygani egasi o'rtasida ham to'xtata oladi
+        if (isHost && this.game && (this.game.phase === 'gameEnd' || this.G.meta.realtime)) { this.game = null; for (const x of this.members) x.pending = false; this.push([]); this.schedule(); }
         return;
+      case 'pos': case 'use': case 'back':
+        if (this.G.meta.realtime && this.game) this.G.message(this.game, m.id, msg);
+        return;
+      case 'pause': // faqat yolg'iz haydayotganda
+        if (!this.G.meta.realtime || this.game?.phase !== 'play' || this.online.length > 1) return;
+        this.G.setPaused(this.game, !!msg.on);
+        return this.push([]);
+      case 'car':
+        if (!race.validCar(msg.id) || m.car === msg.id) return;
+        m.car = msg.id;
+        return this.push([]);
       case 'game': {
         if (!isHost || (this.game && this.game.phase !== 'gameEnd') || !gameOf(msg.id) || msg.id === this.G.meta.id) return;
         const { maxPlayers } = gameOf(msg.id).meta;
@@ -164,7 +180,7 @@ export class Room {
         };
         return this.push([]);
       case 'bot': {
-        if (!isHost || this.game) return;
+        if (!isHost || this.game || this.G.meta.realtime) return; // poygada bo'sh joylarni «fill» sozlamasi to'ldiradi
         if (this.members.length >= this.G.meta.maxPlayers) return err('Xona to‘la');
         const used = this.members.map((x) => x.name);
         const name = BOT_NAMES.find((n) => !used.includes(n)) ?? 'Bot';
@@ -226,7 +242,7 @@ export class Room {
     if (this.members.length < this.G.meta.minPlayers) return err('Kamida 2 kishi kerak');
     for (const m of this.members) m.pending = false;
     this.chat = [];
-    this.game = this.G.createGame(this.members.map((m) => m.id), this.options, () => crypto.randomInt(2 ** 32) / 2 ** 32);
+    this.game = this.G.createGame(this.members.map((m) => m.id), this.options, () => crypto.randomInt(2 ** 32) / 2 ** 32, this.members);
     this.after(this.G.startRound(this.game));
   }
 
@@ -244,6 +260,8 @@ export class Room {
   /** Navbatdagi avtomatik ishni rejalashtiradi: bot, vaqt tugashi, keyingi raund */
   schedule(events) {
     clearTimeout(this.timer);
+    if (this.G.meta.realtime) return this.run();
+    clearInterval(this.loop); this.loop = null;
     const g = this.game;
     const fresh = events !== undefined;
     if (!g || !this.online.length) return;
@@ -274,10 +292,29 @@ export class Room {
     }, wait);
   }
 
+  /** Real vaqtli o'yin soati: hech kim ulanmagan yoki o'yin tugagan bo'lsa to'xtaydi */
+  run() {
+    if (this.game?.phase !== 'play' || !this.online.length) { clearInterval(this.loop); this.loop = null; return; }
+    if (this.loop) return;
+    let last = performance.now();
+    this.loop = setInterval(() => {
+      const g = this.game, now = performance.now(), dt = Math.min(0.25, (now - last) / 1000);
+      last = now;
+      if (g.paused) return;
+      const over = this.G.tick(g, dt, (id) => this.members.some((x) => x.id === id && x.ws));
+      if (g.startIn <= 0) {
+        const s = JSON.stringify(this.G.snapshot(g));
+        for (const m of this.online) if (m.ws.readyState === 1 && m.ws.bufferedAmount < 16_000) m.ws.send(s); // aloqasi sekin bo'lsa eski holatlar navbatda yig'ilmasin
+      }
+      if (over) { this.push([{ t: 'gameEnd' }]); this.run(); }
+    }, TICK_MS);
+  }
+
   /** ms: navbatga beriladigan vaqt, aytilmasa sozlamadagisi */
   push(events, ms = this.options.turnTime * 1000) {
     const g = this.game;
-    if (events.length && g?.phase === 'play') {
+    if (this.G.meta.realtime) this.deadline = null;
+    else if (events.length && g?.phase === 'play') {
       if (!events.every((e) => SIDE.includes(e.t)))
         this.deadline = this.options.turnTime ? Date.now() + ms + (events.some((e) => e.t === 'deal') ? 2600 : 0) : null;
     } else if (events.some((e) => e.t === 'roundEnd')) this.deadline = Date.now() + NEXT_ROUND_MS;
@@ -291,7 +328,7 @@ export class Room {
       left: this.deadline ? Math.max(0, this.deadline - Date.now()) : null,
       members: this.members.map((x) => ({
         id: x.id, name: x.name, avatar: x.avatar, bot: !!x.bot, online: x.bot || !!x.ws,
-        mic: !!x.mic, cid: x.ws ? x.cid : null, num: x.num ?? 0, pending: !!x.pending,
+        mic: !!x.mic, cid: x.ws ? x.cid : null, num: x.num ?? 0, pending: !!x.pending, car: x.car,
       })),
       game: this.game ? this.G.view(this.game, m.id) : null,
       events,
@@ -308,5 +345,5 @@ export class Room {
 
   all(msg) { for (const m of this.online) this.send(m, msg); }
   send(m, msg) { if (m.ws?.readyState === 1) m.ws.send(JSON.stringify(msg)); }
-  dispose() { clearTimeout(this.timer); clearTimeout(this.closeTimer); }
+  dispose() { clearInterval(this.loop); clearTimeout(this.timer); clearTimeout(this.closeTimer); }
 }

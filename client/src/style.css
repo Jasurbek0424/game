@@ -58,6 +58,7 @@ button { cursor: pointer; touch-action: manipulation; }
 .addbot { width: 100%; height: 42px; border: 0; background: none; color: var(--mute); font-weight: 600; }
 .gone { opacity: .5; }
 details summary { cursor: pointer; color: var(--mute); font-weight: 600; padding: 6px 0; }
+.lobby > .row:last-child { position: sticky; bottom: calc(-18px - var(--sb)); margin-bottom: calc(-18px - var(--sb)); padding: 10px 0 calc(18px + var(--sb)); background: var(--panel); z-index: 1; }
 .opt { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 6px 0; font-size: 15px; line-height: 1.25; }
 .seg { display: flex; background: #0d1817; border-radius: 12px; padding: 3px; flex: none; }
 .seg button { border: 0; background: none; height: 38px; min-width: 42px; padding: 0 10px; border-radius: 9px; color: var(--mute); font-size: 15px; } .seg button[aria-pressed=true] { background: #35494a; color: var(--text); font-weight: 600; }
