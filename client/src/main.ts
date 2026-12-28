@@ -130,7 +130,7 @@ function showHome() {
   };
   const open = h('button.btn.main', { onclick: () => go('') });
   const games = h('div.games', { role: 'radiogroup', 'aria-label': 'O‘yin' }, [['108', '108', ['S8', 'HA']], ['uno', 'UNO', ['R71', 'WF1']], ['durak', 'Durak', ['S6', 'HK']], ['race', 'Poyga', []]].map(([id, t, cards]) =>
-    h('button.game', { role: 'radio', 'data-id': id, onclick: () => choose(id as string) }, h('span.fan', { 'aria-hidden': 'true' }, id === 'race' ? icon('car') : (cards as string[]).map((c) => cardEl(c, 'i'))), h('b', {}, t as string))));
+    h('button.game', { role: 'radio', 'data-id': id, onclick: () => choose(id as string) }, h('span.fan', { 'aria-hidden': 'true' }, id === 'race' ? h('img', { src: '/mashina.webp', alt: '', width: 264, height: 115 }) : (cards as string[]).map((c) => cardEl(c, 'i'))), h('b', {}, t as string))));
   const choose = (id: string) => {
     pick = id; store.set('game', id);
     games.querySelectorAll<HTMLElement>('.game').forEach((x) => x.setAttribute('aria-checked', String(x.dataset.id === id)));
