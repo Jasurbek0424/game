@@ -1,6 +1,6 @@
-# 108 va UNO
+# 108, UNO va Durak
 
-Do'stlar bilan telefonda o'ynaladigan 108 va UNO: 2–6 kishi, 3D stol, ovozli aloqa.
+Do'stlar bilan telefonda o'ynaladigan 108, UNO (2–10 kishi) va Durak (2–6 kishi): 3D stol, ovozli aloqa.
 
 ## Ishga tushirish
 
@@ -31,7 +31,7 @@ Chiqqan `https://….trycloudflare.com` manzilini telefonda oching, xona yaratin
 | O'zgaruvchi | Nima uchun |
 |---|---|
 | `PORT` | standart 3000 |
-| `ADMIN_KEY` | ixtiyoriy, uzun tasodifiy kalit. Berilsa `/admin` sahifasida ochiq xonalar va ulardagi odamlar ko'rinadi, xonani yopsa ham bo'ladi |
+| `ADMIN_KEY` | ixtiyoriy, uzun tasodifiy kalit. Berilsa `/admin` sahifasida ochiq xonalar va ulardagi odamlar ko'rinadi, xonani yopsa yoki odamni chiqarsa ham bo'ladi |
 | `TURN_URL`, `TURN_USER`, `TURN_PASS` | ixtiyoriy, o'z TURN serveringiz |
 
 ## Tuzilishi
@@ -39,6 +39,7 @@ Chiqqan `https://….trycloudflare.com` manzilini telefonda oching, xona yaratin
 ```
 server/games/108.js   qoidalar: sof funksiyalar, tarmoqsiz
 server/games/uno.js   UNO qoidalari, xuddi shu interfeys
+server/games/durak.js Durak qoidalari
 server/room.js        xona, navbat vaqti, botlar, qayta ulanish
 server/index.js       HTTP + WebSocket
 client/src/stage.ts      kamera, stol, karta animatsiyalari
@@ -55,12 +56,16 @@ test/                 qoida va tarmoq testlari (npm test)
 
 Barcha qarorlarni server qiladi. Har o'yinchiga faqat o'z kartalari yuboriladi.
 
-O'yindan chiqqan odam o'rniga bot o'ynaydi. Xonada real odam qolmasa xona yopiladi: hamma o'zi chiqqan bo'lsa darrov, aloqa uzilgan bo'lsa o'yinda 1 daqiqa, lobbida 15 daqiqa kutib.
+O'yindan chiqqan odam o'rniga bot o'ynaydi, xona egasi uni (yoki istalgan o'yinchini) menyudagi «O'yinchilarni chiqarish» orqali o'yin paytida ham chiqara oladi. Vaqti tugagan onlayn odam uchun mast yoki rang tanlanmaydi. Xonada real odam qolmasa xona yopiladi: hamma o'zi chiqqan bo'lsa darrov, aloqa uzilgan bo'lsa o'yinda 1 daqiqa, lobbida 15 daqiqa kutib.
 
 ## UNO
 
 O'yin kirish ekranida tanlanadi, xona egasi uni lobbida ham almashtira oladi, har birining sozlamasi alohida. Standart qoidalardan farqlari: +2 va +4 ni ustiga tashlab o'tkazsa bo'ladi (sozlamada o'chiriladi), +4 ga e'tiroz bildirish yo'q (server noto'g'ri +4 ni o'zi qabul qilmaydi), birinchi ochilgan karta doim raqam.
 
+## Durak
+
+Qo'shiladigan (podkidnoy) Durak, 36 karta. «O'tkazish» (perevodnoy) lobbida yoqiladi. Navbat bitta odamda turadi, lekin stolda bor raqamni navbatsiz ham qo'shsa bo'ladi. Belgilangan marta durak bo'lgan odam o'yinni yutqazadi.
+
 ## Yangi o'yin qo'shish
 
-`server/games/` da 108 bilan bir xil funksiyalarni yozing (`meta`, `defaultOptions`, `cleanOptions`, `createGame`, `startRound`, `act`, `autoMove`, `view`, `addPlayer`, `current`) va `server/room.js` dagi `GAMES` ga qo'shing. Klientda karta rasmining o'rni (`dom.ts` dagi `cell`), lobbi va qoidalar matni (`main.ts`) kerak bo'ladi.
+`server/games/` da 108 bilan bir xil funksiyalarni yozing (`meta`, `defaultOptions`, `cleanOptions`, `createGame`, `startRound`, `act`, `autoMove`, `view`, `addPlayer`, `removePlayer`, `current`) va `server/room.js` dagi `GAMES` ga qo'shing. Klientda karta rasmining o'rni (`dom.ts` dagi `cell`), lobbi va qoidalar matni (`main.ts`) kerak bo'ladi.

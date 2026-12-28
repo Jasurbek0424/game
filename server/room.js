@@ -1,15 +1,16 @@
 import crypto from 'node:crypto';
 import * as game108 from './games/108.js';
 import * as uno from './games/uno.js';
+import * as durak from './games/durak.js';
 
 // Yangi o'yin shu ro'yxatga bir xil interfeys bilan qo'shiladi:
-// meta, defaultOptions, cleanOptions, createGame, startRound, act, autoMove, view, addPlayer, current
-const GAMES = { 108: game108, uno };
+// meta, defaultOptions, cleanOptions, createGame, startRound, act, autoMove, view, addPlayer, removePlayer, current
+const GAMES = { 108: game108, uno, durak };
 const gameOf = (id) => (typeof id === 'string' && Object.hasOwn(GAMES, id) ? GAMES[id] : null);
 // navbatsiz ham bo'ladigan hodisalar, o'ylash vaqtini yangilamaydi
-const SIDE = ['joined', 'left', 'uno', 'caught', 'reshuffle'];
+const SIDE = ['joined', 'left', 'kicked', 'uno', 'caught', 'reshuffle'];
 
-const BOT_NAMES = ['Botir', 'Gulnora', 'Sardor', 'Malika', 'Jahongir', 'Nodira'];
+const BOT_NAMES = ['Botir', 'Gulnora', 'Sardor', 'Malika', 'Jahongir', 'Nodira', 'Rustam', 'Zilola', 'Akmal', 'Bekzod'];
 export const AVATARS = ['m1', 'm2', 'm3', 'm4', 'm5', 'm6', 'f1', 'f2', 'f3', 'f4'];
 const CHAT_LEN = 120, CHAT_KEEP = 100;
 const AWAY_MS = 12_000; // uzilgan o'yinchini shuncha kutamiz
@@ -47,7 +48,7 @@ export class Room {
       if (this.game && this.game.phase !== 'gameEnd' && !this.online.length) return { error: 'Bu xonada hech kim qolmagan. Boshqa xona ochishingiz mumkin.' };
       if (this.members.length >= this.G.meta.maxPlayers) {
         const bot = this.members.find((x) => x.bot && !this.game);
-        if (!bot) return { error: 'Xona to‘la (6 kishi)' };
+        if (!bot) return { error: `Xona to‘la (${this.G.meta.maxPlayers} kishi)` };
         this.members.splice(this.members.indexOf(bot), 1);
       }
       m = { id: crypto.randomBytes(4).toString('hex'), token: crypto.randomBytes(16).toString('hex'), bot: false };
@@ -113,6 +114,17 @@ export class Room {
     this.closeIfEmpty();
   }
 
+  /** Odam yoki botni xonadan chiqaradi, o'yin ketayotgan bo'lsa qolganlar davom etadi */
+  kick(id) {
+    const g = this.game;
+    if (!this.members.some((x) => x.id === id)) return;
+    const events = [{ t: 'kicked', id }];
+    if (g && g.phase !== 'gameEnd' && g.players.some((p) => p.id === id)) events.push(...this.G.removePlayer(g, id));
+    this.remove(id);
+    this.push(events);
+    this.schedule();
+  }
+
   handle(m, msg) {
     const isHost = m.id === this.host;
     const err = (error) => this.send(m, { t: 'error', error });
@@ -135,6 +147,8 @@ export class Room {
         return;
       case 'game': {
         if (!isHost || (this.game && this.game.phase !== 'gameEnd') || !gameOf(msg.id) || msg.id === this.G.meta.id) return;
+        const { maxPlayers } = gameOf(msg.id).meta;
+        if (this.members.length > maxPlayers) return err(`Bu o‘yinda ko‘pi bilan ${maxPlayers} kishi o‘ynaydi`);
         this.saved[this.G.meta.id] = this.options;
         this.game = null;
         this.G = GAMES[msg.id];
@@ -155,15 +169,14 @@ export class Room {
         const used = this.members.map((x) => x.name);
         const name = BOT_NAMES.find((n) => !used.includes(n)) ?? 'Bot';
         const free = AVATARS.filter((a) => !this.members.some((x) => x.avatar === a));
-        const wanted = free.filter((a) => a[0] === (['Gulnora', 'Malika', 'Nodira'].includes(name) ? 'f' : 'm'));
+        const wanted = free.filter((a) => a[0] === (['Gulnora', 'Malika', 'Nodira', 'Zilola'].includes(name) ? 'f' : 'm'));
         const pool = wanted.length ? wanted : free;
         this.members.push({ id: crypto.randomBytes(4).toString('hex'), name, bot: true, avatar: pool[crypto.randomInt(pool.length)] });
         return this.push([]);
       }
       case 'kick':
-        if (!isHost || this.game || msg.id === m.id) return;
-        this.remove(msg.id);
-        return this.push([]);
+        if (!isHost || msg.id === m.id) return;
+        return this.kick(msg.id);
       case 'mic':
         m.mic = !!msg.on;
         return this.push([]);
@@ -187,7 +200,7 @@ export class Room {
         return;
       }
       case 'relay': // to'g'ridan-to'g'ri ulana olmagan do'stlarga ovoz server orqali boradi
-        m.relay = Array.isArray(msg.to) ? msg.to.slice(0, 6) : [];
+        m.relay = Array.isArray(msg.to) ? msg.to.slice(0, 9) : [];
         return;
       case 'leave':
         // o'yinda qatnashayotganning o'rni qoladi (bot o'ynaydi), tomoshabin esa butunlay chiqadi
@@ -249,20 +262,24 @@ export class Room {
     else if (this.options.turnTime) wait = Math.max(500, (this.deadline ?? 0) - Date.now());
     else return;
     this.timer = setTimeout(() => {
-      const r = this.G.act(g, cur.id, this.G.autoMove(g, cur.id));
+      let a = this.G.autoMove(g, cur.id);
+      // onlayn odam o'rniga mast yoki rang tanlanmaydi: dama va qora karta qo'lida qoladi
+      if (m?.ws && a.suit) a = { t: g.drawn ? 'pass' : 'draw' };
+      const r = this.G.act(g, cur.id, a);
       if (r.error) return;
-      this.push(r.events);
-      // vaqti tugagan odam uchun navbatni oxirigacha tezda yakunlaymiz
-      if (this.G.current(g)?.id === cur.id) this.deadline = Date.now() + 1400;
+      // vaqti tugagan odamning shu navbati tezda yakunlanadi, yangi navbatiga esa to'liq vaqt beriladi
+      const same = this.G.current(g)?.id === cur.id && (g.drawn || g.cover || g.table?.some((x) => !x.d));
+      this.push(r.events, same ? 1400 : undefined);
       this.schedule(r.events);
     }, wait);
   }
 
-  push(events) {
+  /** ms: navbatga beriladigan vaqt, aytilmasa sozlamadagisi */
+  push(events, ms = this.options.turnTime * 1000) {
     const g = this.game;
     if (events.length && g?.phase === 'play') {
       if (!events.every((e) => SIDE.includes(e.t)))
-        this.deadline = this.options.turnTime ? Date.now() + this.options.turnTime * 1000 + (events.some((e) => e.t === 'deal') ? 2600 : 0) : null;
+        this.deadline = this.options.turnTime ? Date.now() + ms + (events.some((e) => e.t === 'deal') ? 2600 : 0) : null;
     } else if (events.some((e) => e.t === 'roundEnd')) this.deadline = Date.now() + NEXT_ROUND_MS;
     this.seq++;
     for (const m of this.online) this.send(m, this.state(m, events));
@@ -270,7 +287,7 @@ export class Room {
 
   state(m, events) {
     return {
-      t: 'state', kind: this.G.meta.id, seq: this.seq, code: this.code, host: this.host, options: this.options,
+      t: 'state', kind: this.G.meta.id, seq: this.seq, code: this.code, host: this.host, options: this.options, max: this.G.meta.maxPlayers,
       left: this.deadline ? Math.max(0, this.deadline - Date.now()) : null,
       members: this.members.map((x) => ({
         id: x.id, name: x.name, avatar: x.avatar, bot: !!x.bot, online: x.bot || !!x.ws,
@@ -285,7 +302,7 @@ export class Room {
   summary() {
     return {
       code: this.code, game: this.G.meta.id, phase: this.game?.phase ?? null, round: this.game?.round ?? 0, age: Date.now() - this.createdAt,
-      members: this.members.map((m) => ({ name: m.name, avatar: m.avatar, bot: !!m.bot, online: !!m.ws, left: !!m.left, pending: !!m.pending, host: m.id === this.host })),
+      members: this.members.map((m) => ({ id: m.id, name: m.name, avatar: m.avatar, bot: !!m.bot, online: !!m.ws, left: !!m.left, pending: !!m.pending, host: m.id === this.host })),
     };
   }
 

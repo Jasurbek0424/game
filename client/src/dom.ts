@@ -24,6 +24,7 @@ const PATHS: Record<string, string> = {
   list: 'M5 20v-7M12 20V5M19 20v-10',
   menu: 'M5 7h14M5 12h14M5 17h14',
   share: 'M12 15V4M8 7.5 12 3.500l4 4M5 13v6.500h14V13',
+  people: 'M9 11a3.500 3.500 0 1 0 0-7 3.500 3.500 0 0 0 0 7ZM2.500 20c0-3.500 2.900-6 6.500-6s6.500 2.500 6.500 6M17 9h5',
   close: 'M6 6l12 12M18 6 6 18',
   sound: 'M4 9.500v5h3.500L12 18.500v-13L7.500 9.500ZM15.500 9a4 4 0 0 1 0 6M18 6.500a8 8 0 0 1 0 11',
   mute: 'M4 9.500v5h3.500L12 18.500v-13L7.500 9.500ZM16 9.500l5 5M21 9.500l-5 5',
@@ -47,6 +48,8 @@ export function suitIcon(s: string) {
   const p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); p.setAttribute('d', SUIT[s]); v.append(p);
   return v;
 }
+/** 108 da odam ko'p bo'lsa ikkinchi koloda qo'shiladi, uning kartalari 'x' bilan tugaydi */
+export const rankOf = (c: string) => c.slice(1).replace('x', '');
 const RANKS = ['6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A'];
 export const UNO_COLOR: Record<string, string> = { R: 'qizil', Y: 'sariq', G: 'yashil', B: 'ko‘k' };
 /** UNO kartasi: rang + qiymat + nusxa raqami ('R71', 'WF2'), rang harflari 108 mastlariga to'g'ri kelmaydi */
@@ -54,11 +57,11 @@ export const isUno = (c: string) => 'RYGBW'.includes(c[0]);
 export const colorChip = (c: string) => h(`i.chip.${c}`, { role: 'img', 'aria-label': UNO_COLOR[c] });
 /** Kartaning rasm varag'idagi o'rni: cards.webp 10x4, uno.webp 13x5 */
 export function cell(c: string) {
-  if (!isUno(c)) return { col: RANKS.indexOf(c.slice(1)), row: 'SHDC'.indexOf(c[0]), cols: 10, rows: 4 };
+  if (!isUno(c)) return { col: RANKS.indexOf(rankOf(c)), row: 'SHDC'.indexOf(c[0]), cols: 10, rows: 4 };
   return { col: c[0] === 'W' ? 'WF'.indexOf(c[1]) : '0123456789SRD'.indexOf(c[1]), row: 'RYGBW'.indexOf(c[0]), cols: 13, rows: 5 };
 }
 export const cardStyle = (c: string) => { const p = cell(c); return `background-position:${(p.col / (p.cols - 1)) * 100}% ${(p.row / (p.rows - 1)) * 100}%`; };
 const RN: Record<string, string> = { J: 'valet', Q: 'dama', K: 'qirol', A: 'tuz' };
 const UN: Record<string, string> = { S: 'o‘tkazish', R: 'yo‘nalish', D: '+2' };
-export const cardName = (c: string) => isUno(c) ? (c[0] === 'W' ? (c[1] === 'F' ? '+4' : 'rang tanlash') : `${UNO_COLOR[c[0]]} ${UN[c[1]] ?? c[1]}`) : `${SUIT_NAME[c[0]]} ${RN[c.slice(1)] ?? c.slice(1)}`;
+export const cardName = (c: string) => isUno(c) ? (c[0] === 'W' ? (c[1] === 'F' ? '+4' : 'rang tanlash') : `${UNO_COLOR[c[0]]} ${UN[c[1]] ?? c[1]}`) : `${SUIT_NAME[c[0]]} ${RN[rankOf(c)] ?? rankOf(c)}`;
 export const cardEl = (c: string, tag = 'div') => h(`${tag}.card${isUno(c) ? '.uno' : ''}`, { style: cardStyle(c), 'aria-label': cardName(c) });

@@ -2,9 +2,11 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { Character } from './character';
 import { cell, isUno } from './dom';
+import type { Pair } from './net';
 import { buildRoom, buildTable, buildTea, chairMesh, TABLE_Y } from './interior';
 
 const CW = 0.066, CH = CW * 1.4;
+const BOUT = 2.6; // Durak kartalari: 3D da faqat uchadi, yotgani tiniq o'qilishi uchun HTML da chiziladi (main.ts renderBout)
 const PILE = 2.35; // stoldagi karta kattaligi: telefonda o'qilishi uchun
 
 export type Seat = { id: string; avatar: string };
@@ -48,6 +50,9 @@ export class Stage {
   private pileTop: string | null = null;
   private pan = 0; private panTo = 0; private autoPan = 0; private lastDrag = 0;
   private clock = new THREE.Timer();
+  private bout = new Map<string, THREE.Mesh>(); // Durak: stoldagi hujum va yopish kartalari
+  private boutNext: Pair[] | null = null; private boutHold = 0;
+  private trump: THREE.Mesh | null = null;
   private size = { a: 0.8, b: 0.8 };
   private bottom = 0.25;
   private frames = 0; private slow = 0; private dpr = 1; private running = true;
@@ -95,6 +100,8 @@ export class Stage {
   setKind(kind: string) {
     if (kind === 'uno' && !this.unoMat) { this.unoMat = this.cardMat('/uno.webp'); this.unoMat.color.setScalar(0.6); } // chiroq ostida ranglar oqarib ketmasin
     this.thick = kind === 'uno' ? 0.00014 : 0.00032;
+    if (kind === 'durak') { this.deckPos.set(0.34, TABLE_Y, -0.42); this.pilePos.set(0, TABLE_Y + 0.002, 0.1); }
+    else { this.deckPos.set(-0.11, TABLE_Y, 0.11); this.pilePos.set(0.105, TABLE_Y + 0.002, 0.14); }
   }
   private face(card: string) { return new THREE.Mesh(this.geo(card), isUno(card) && this.unoMat ? this.unoMat : this.mat); }
 
@@ -120,11 +127,15 @@ export class Stage {
     this.camera.setViewOffset(w, free, 0, 0, w, h);
     this.camera.updateProjectionMatrix();
     const k = THREE.MathUtils.clamp((asp - 0.5) / 1.1, 0, 1);
-    this.size = { a: 0.66 + k * 0.36, b: 0.74 - k * 0.02 };
+    const grow = 1 + this.crowd * 0.07; // 6 kishidan oshsa stol kattalashadi
+    this.size = { a: (0.66 + k * 0.36) * grow, b: (0.74 - k * 0.02) * grow };
     this.table.scale.set(this.size.a, 1, this.size.b);
     this.tea.position.set(-this.size.a * 0.42, TABLE_Y, -this.size.b * 0.42);
     this.place();
   }
+
+  /** 5 tadan ortiq raqib soni */
+  private get crowd() { return Math.max(0, this.order.length - 5); }
 
   setSeats(seats: Seat[], me: string) {
     this.me = me;
@@ -146,12 +157,12 @@ export class Stage {
       }).catch((e) => console.error('model', e));
     }
     this.order = others.map((s) => s.id);
-    this.place();
+    this.resize(); this.place();
   }
 
   private place() {
     const n = this.order.length, k = THREE.MathUtils.clamp((this.camera.aspect - 0.5) / 1.1, 0, 1);
-    const T = [0, 0, 0.46, 0.72, 0.88, 1.0][n] + k * [0, 0, 0.16, 0.25, 0.3, 0.3][n];
+    const T = [0, 0, 0.46, 0.72, 0.88, 1.0, 1.12, 1.24, 1.36, 1.48][n] + k * [0, 0, 0.16, 0.25, 0.3, 0.3, 0.3, 0.3, 0.28, 0.25][n];
     this.order.forEach((id, i) => {
       const t = n > 1 ? -T + (2 * T * i) / (n - 1) : 0;
       const s = this.players.get(id)!.seat;
@@ -193,6 +204,58 @@ export class Stage {
     return p ? p.seat.localToWorld(new THREE.Vector3(0.06, 0.98, 0.42)) : new THREE.Vector3(0, 1, -1);
   }
 
+  // ---------- Durak ----------
+  private slot(list: Pair[], card: string) {
+    const i = list.findIndex((p) => p.a === card || p.d === card), n = list.length, beat = list[i]?.d === card;
+    const row = Math.floor(i / 3), inRow = Math.min(3, n - row * 3);
+    const x = ((i % 3) - (inRow - 1) / 2) * 0.245 + (beat ? 0.035 : -0.01), z = (n > 3 ? -0.13 + row * 0.34 : 0.06) + (beat ? 0.085 : 0);
+    return { pos: new THREE.Vector3(x, TABLE_Y + (beat ? 0.004 : 0.002), z), rot: beat ? -0.16 : 0.05 };
+  }
+  private layBout(list: Pair[]) {
+    const cards = list.flatMap((p) => (p.d ? [p.a, p.d] : [p.a]));
+    for (const [c, m] of this.bout) if (!cards.includes(c)) { m.removeFromParent(); this.bout.delete(c); }
+    for (const c of cards) {
+      let m = this.bout.get(c);
+      if (!m) { m = this.face(c); m.scale.setScalar(BOUT); m.receiveShadow = m.castShadow = true; this.scene.add(m); this.bout.set(c, m); }
+      const s = this.slot(list, c);
+      m.position.copy(s.pos); m.rotation.set(-Math.PI / 2, 0, s.rot);
+      m.visible = false;
+    }
+  }
+  /** Stoldagi juftliklar va koloda tagidagi ochiq kozir */
+  setBout(list: Pair[], trump: string | null, deckCount: number) {
+    if (this.boutHold) this.boutNext = list; else this.layBout(list);
+    if (this.trump?.userData.trump !== trump) {
+      this.trump?.removeFromParent(); this.trump = null;
+      if (trump) {
+        const m = (this.trump = this.face(trump)); m.userData.trump = trump; m.scale.setScalar(PILE); m.receiveShadow = true;
+        m.rotation.set(-Math.PI / 2, 0, 0.12 + Math.PI / 2); m.position.copy(this.deckPos).add(new THREE.Vector3(-0.1, 0.001, 0.012)); this.scene.add(m);
+      }
+    }
+    if (trump) this.deck.visible = deckCount > 1;
+  }
+  /** Oxirgi holatni biroz ko'rsatib turadi, keyin kartalarni olgan odamga yoki bitoga suradi */
+  endBout(list: Pair[], taker: string | null, done?: () => void) {
+    clearTimeout(this.boutHold); this.boutNext = []; this.layBout(list);
+    this.boutHold = window.setTimeout(() => {
+      this.boutHold = 0;
+      const to = taker ? this.origin(taker) : new THREE.Vector3(-this.size.a * 0.85, TABLE_Y + 0.02, 0.05);
+      for (const [c, m] of this.bout) {
+        const q = m.quaternion.clone(), mesh = this.face(c);
+        this.fly({ mesh, from: m.position.clone(), to, q0: q, q1: q.clone(), s0: BOUT, s1: taker ? 1.1 : 0.5, dur: 0.45, arc: 0.06 }, 0);
+      }
+      this.layBout([]); this.layBout(this.boutNext ?? []); done?.();
+    }, 1250);
+  }
+  private clearBout() { clearTimeout(this.boutHold); this.boutHold = 0; this.layBout([]); }
+  /** Durakda karta o'z juftligi ustiga uchadi */
+  playTo(id: string, card: string, list: Pair[], done?: () => void) {
+    const s = this.slot(list, card), mine = id === this.me;
+    this.players.get(id)?.ch?.reachFor(this.pilePos);
+    const mesh = this.face(card); mesh.castShadow = true; mesh.userData.card = card;
+    this.fly({ mesh, from: this.origin(id), to: s.pos.clone().setY(TABLE_Y + 0.01), q0: new THREE.Quaternion().setFromEuler(new THREE.Euler(mine ? -0.7 : 0.5, mine ? 0 : Math.PI, 0.4)), q1: new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, s.rot)), s0: 1.5, s1: BOUT, dur: 0.5, arc: 0.1, done }, mine ? 0 : 0.22);
+  }
+
   /** Karta tashlash */
   play(id: string, card: string, done?: () => void) {
     const spot = this.pileSpot();
@@ -214,7 +277,7 @@ export class Stage {
   }
 
   deal(ids: string[], per: number, tick: () => void) {
-    this.pile.clear(); this.pileTop = null;
+    this.pile.clear(); this.pileTop = null; this.clearBout();
     let k = 0;
     for (let r = 0; r < per; r++) for (const id of ids) {
       const mesh = new THREE.Mesh(this.backGeo, this.mat);
@@ -274,7 +337,7 @@ export class Stage {
     this.autoPan += ((f ? -f.seat.position.x * narrow : 0) - this.autoPan) * e * 0.6;
     this.pan += (this.panTo - this.pan) * (1 - Math.exp(-dt * 12));
     // odam ko'p bo'lsa tor ekranda kamera orqaroqqa chekinadi
-    const yaw = this.pan + this.autoPan, z = this.size.b + (this.camera.aspect < 0.9 ? 0.66 + [0, 0, 0, 0, 0.2, 0.55][this.order.length] : 0.55);
+    const yaw = this.pan + this.autoPan, z = this.size.b + (this.camera.aspect < 0.9 ? 0.66 + [0, 0, 0, 0, 0.2, 0.55][Math.min(5, this.order.length)] : 0.55) + this.crowd * 0.05;
     this.camera.position.set(0, 1.62, z);
     const d = z + this.size.b * 0.55;
     this.camera.lookAt(-Math.sin(yaw) * d, 0.93, z - Math.cos(yaw) * d);

@@ -35,6 +35,8 @@ export class Hand {
       this.layout();
     };
     e.addEventListener('pointerup', up); e.addEventListener('pointercancel', up);
+    // barmoq ko'tarilgach brauzer yuboradigan «click» endi ochilgan oynadagi tugmaga tushmasin
+    e.addEventListener('touchend', (ev) => { if (ev.cancelable) ev.preventDefault(); }, { passive: false });
     e.addEventListener('keydown', (ev) => {
       const i = this.sel ? this.sorted.indexOf(this.sel) : -1;
       if (ev.key === 'ArrowRight') this.select(this.sorted[Math.min(this.sorted.length - 1, i + 1)]);

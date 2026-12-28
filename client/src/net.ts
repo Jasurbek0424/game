@@ -1,19 +1,21 @@
 export type Member = { id: string; name: string; avatar: string; bot: boolean; online: boolean; mic: boolean; cid: string | null; num: number; pending: boolean };
 export type Result = { id: string; hand: string[]; add: number; total: number; reset: boolean; out: boolean };
+export type Pair = { a: string; d: string | null };
 export type Game = {
   phase: 'play' | 'roundEnd' | 'gameEnd'; round: number; turn: string | null; top: string | null; discardCount: number; suit: string; deck: number;
   dir?: 1 | -1; uno?: string | null; called?: boolean; target?: number; // faqat UNO
+  table?: Pair[]; trumpCard?: string | null; attacker?: string; defender?: string; taking?: boolean; targets?: Record<string, string[]>; // faqat Durak
   cover: '8' | 'A' | null; drawn: boolean; pending: number; hand: string[]; playable: string[];
   players: { id: string; count: number; score: number; out: boolean; place: number }[]; results: Result[] | null; winner: string | null;
 };
-export type Ev = { t: string; id?: string; card?: string; suit?: string; n?: number; rank?: string; winner?: string; loser?: string; place?: number; by?: string; round?: number };
+export type Ev = { t: string; id?: string; card?: string; suit?: string; n?: number; rank?: string; winner?: string; loser?: string; place?: number; by?: string; round?: number; as?: 'attack' | 'beat' | 'transfer'; taken?: boolean; table?: Pair[] };
 export type ChatMsg = { id: string; name: string; avatar: string; text: string };
-export type Options = { handSize: number; turnTime: number; penaltySkips?: boolean; kingOfSpades?: boolean; target?: number; stacking?: boolean; strictFour?: boolean };
-export type State = { kind: '108' | 'uno'; seq: number; code: string; host: string; options: Options; left: number | null; members: Member[]; game: Game | null; events: Ev[] };
+export type Options = { handSize: number; turnTime: number; penaltySkips?: boolean; kingOfSpades?: boolean; target?: number; stacking?: boolean; strictFour?: boolean; transfer?: boolean };
+export type State = { kind: '108' | 'uno' | 'durak'; max: number; seq: number; code: string; host: string; options: Options; left: number | null; members: Member[]; game: Game | null; events: Ev[] };
 
 type Handlers = {
   state(s: State): void; welcome(m: { you: string; token: string; code: string; cid: string }): void; error(e: string): void;
-  refused(e: string, gone: boolean): void; chat(m: ChatMsg): void; chats(list: ChatMsg[]): void; rtc(from: string, data: object): void; audio(b: ArrayBuffer): void; link(up: boolean): void; kicked(): void;
+  refused(e: string, gone: boolean): void; chat(m: ChatMsg): void; chats(list: ChatMsg[]): void; rtc(from: string, data: object): void; audio(b: ArrayBuffer): void; link(up: boolean): void; kicked(removed: boolean): void;
 };
 
 export class Net {
@@ -53,7 +55,7 @@ export class Net {
     };
     ws.onclose = (e) => {
       if (!this.join) return; // o'zi chiqqan
-      if (e.code === 4001 || e.code === 4002) { this.join = null; this.h.kicked(); return; }
+      if (e.code === 4001 || e.code === 4002) { this.join = null; this.h.kicked(e.code === 4002); return; }
       this.h.link(false);
       this.timer = window.setTimeout(() => this.open(), Math.min(6000, 400 * 2 ** this.retry++));
     };

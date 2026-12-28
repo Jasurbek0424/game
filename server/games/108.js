@@ -5,10 +5,10 @@ export const LIMIT = 108;
 const POINTS = { 6: 6, 7: 7, 8: 8, 9: 0, 10: 10, J: 2, Q: 3, K: 4, A: 11 };
 
 export const suitOf = (c) => c[0];
-export const rankOf = (c) => c.slice(1);
+export const rankOf = (c) => c.slice(1).replace('x', ''); // 'S7x': ikkinchi kolodadagi nusxa
 export const pointsOf = (hand) => hand.reduce((n, c) => n + POINTS[rankOf(c)], 0);
 
-export const meta = { id: '108', minPlayers: 2, maxPlayers: 6 };
+export const meta = { id: '108', minPlayers: 2, maxPlayers: 10 };
 
 export const defaultOptions = {
   handSize: 5, // boshida nechta karta tarqatiladi
@@ -88,7 +88,10 @@ export function startRound(g) {
   g.pending = 0;
   g.moves = 0;
   g.starter = step(g, g.starter < 0 ? g.players.length - 1 : g.starter);
-  g.deck = shuffle(SUITS.flatMap((s) => RANKS.map((r) => s + r)), g.rnd);
+  const cards = SUITS.flatMap((s) => RANKS.map((r) => s + r));
+  // 36 karta hammaga yetmasa ikkita koloda aralashtiriladi
+  if (active(g).length * g.options.handSize > 30) cards.push(...cards.map((c) => c + 'x'));
+  g.deck = shuffle(cards, g.rnd);
   g.discard = [];
   g.results = null;
   for (const p of g.players) p.hand = [];
@@ -104,7 +107,7 @@ export function startRound(g) {
 }
 
 /** Karta keyingi odamga nechta oldiradi */
-const penaltyOf = (g, card) => (rankOf(card) === '6' ? 1 : rankOf(card) === '7' ? 2 : g.options.kingOfSpades && card === 'SK' ? 4 : 0);
+const penaltyOf = (g, card) => (rankOf(card) === '6' ? 1 : rankOf(card) === '7' ? 2 : g.options.kingOfSpades && suitOf(card) + rankOf(card) === 'SK' ? 4 : 0);
 
 export function canPlay(g, card) {
   if (g.pending && !penaltyOf(g, card)) return false;
@@ -260,6 +263,35 @@ export function view(g, id) {
     players: g.players.map((p) => ({ id: p.id, count: p.hand.length, score: p.score, out: p.out, place: g.finished.indexOf(p.id) + 1 })),
     results: g.results, winner: g.winner,
   };
+}
+
+/** Xonadan chiqarilgan odam: kartalari koloda tagiga qaytadi, navbati bo'lsa keyingisiga o'tadi */
+export function removePlayer(g, id) {
+  const ev = [], i = g.players.findIndex((p) => p.id === id), [p] = g.players.splice(i, 1);
+  g.finished = g.finished.filter((x) => x !== id);
+  if (g.results) g.results = g.results.filter((r) => r.id !== id);
+  if (i <= g.starter) g.starter--;
+  const left = active(g);
+  if (left.length < 2) {
+    g.phase = 'gameEnd';
+    g.winner = left[0]?.id ?? null;
+    g.results ??= g.players.map((x) => ({ id: x.id, hand: [...x.hand], add: 0, total: x.score, reset: false, out: x.out }));
+    ev.push({ t: 'gameEnd', winner: g.winner });
+    return ev;
+  }
+  if (g.phase !== 'play') return ev;
+  g.deck.unshift(...p.hand);
+  const mine = i === g.turn;
+  if (i < g.turn) g.turn--;
+  if (playing(g).length < 2) { g.pending = 0; endRound(g, ev); return ev; }
+  if (mine) {
+    g.turn = step(g, i - 1);
+    g.drawn = false;
+    g.cover = null;
+    ev.push({ t: 'turn' });
+    if (g.pending && !g.players[g.turn].hand.some((c) => canPlay(g, c))) takePending(g, ev);
+  }
+  return ev;
 }
 
 /** O'rtada qo'shilgan odam keyingi raunddan, eng yuqori ochko bilan kiradi */

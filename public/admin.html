@@ -33,7 +33,8 @@ li img { width: 34px; height: 34px; border-radius: 50%; }
 li b { flex: 1; min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
 li span { color: var(--mute); font-size: 14px; text-align: right; }
 li.on span { color: var(--ok); }
-li.off { opacity: .6; }
+li.off img, li.off b, li.off span { opacity: .6; }
+li .close { min-height: 40px; padding: 0 12px; font-size: 14px; }
 </style>
 </head>
 <body>
@@ -65,17 +66,17 @@ let sure = '', sureT = 0;
 async function closeRoom(code, btn) {
   clearTimeout(sureT);
   if (sure !== code) {
-    document.querySelectorAll('.close.sure').forEach((b) => { b.classList.remove('sure'); b.textContent = 'Yopish'; });
-    sure = code; btn.classList.add('sure'); btn.textContent = 'Rostdan yopilsinmi?';
+    document.querySelectorAll('.close.sure').forEach((b) => { b.classList.remove('sure'); b.textContent = b.dataset.text; });
+    sure = code; btn.classList.add('sure'); btn.textContent = 'Rostdanmi?';
     sureT = setTimeout(() => { sure = ''; load(); }, 4000);
     return;
   }
-  btn.disabled = true; btn.textContent = 'Yopilmoqda…';
+  btn.disabled = true; btn.textContent = 'Kuting…';
   try {
     const r = await fetch('/admin/rooms/' + code, { method: 'DELETE', headers: { authorization: 'Bearer ' + encodeURIComponent(key) } });
     if (!r.ok && r.status !== 401) throw new Error(r.status);
     sure = ''; await load();
-  } catch { sure = ''; await load(); info(`${code} xonasini yopib bo‘lmadi, qayta urinib ko‘ring`, true); }
+  } catch { sure = ''; await load(); info(`${code.slice(0, 4)}: bajarib bo‘lmadi, qayta urinib ko‘ring`, true); }
 }
 
 function show(rooms) {
@@ -85,16 +86,16 @@ function show(rooms) {
   const people = rooms.reduce((n, r) => n + r.members.filter((m) => m.online).length, 0);
   info(rooms.length ? `${rooms.length} ta xona, ${people} kishi onlayn` : 'Hozir ochiq xona yo‘q');
   $('rooms').replaceChildren(...rooms.map((r) => el('section', 'room',
-    el('div', 'top', el('div', '', el('h2', '', r.code), el('p', '', `${r.game === 'uno' ? 'UNO' : '108'}, ${phase(r)}, ${ago(r.age)}`)), closeBtn(r.code)),
+    el('div', 'top', el('div', '', el('h2', '', r.code), el('p', '', `${{ uno: 'UNO', durak: 'Durak' }[r.game] ?? '108'}, ${phase(r)}, ${ago(r.age)}`)), closeBtn(r.code, 'Yopish', `${r.code} xonasini yopish`)),
     el('ul', '', ...r.members.map((m) => {
       const img = el('img'); img.src = `/faces/${m.avatar}.webp`; img.alt = '';
-      return el('li', m.bot ? '' : m.online ? 'on' : 'off', img, el('b', '', m.name), el('span', '', (m.host ? 'xona egasi, ' : '') + status(m)));
+      return el('li', m.bot ? '' : m.online ? 'on' : 'off', img, el('b', '', m.name), el('span', '', (m.host ? 'xona egasi, ' : '') + status(m)), closeBtn(`${r.code}/${m.id}`, 'Chiqarish', `${m.name}ni chiqarish`));
     })))));
   if (focused) document.querySelector(`[data-code="${focused}"]`)?.focus();
 }
-function closeBtn(code) {
-  const b = el('button', 'close', 'Yopish');
-  b.dataset.code = code; b.setAttribute('aria-label', `${code} xonasini yopish`);
+function closeBtn(code, text, label) {
+  const b = el('button', 'close', text);
+  b.dataset.code = code; b.dataset.text = text; b.setAttribute('aria-label', label);
   b.addEventListener('click', () => { b.removeAttribute('aria-label'); closeRoom(code, b); });
   return b;
 }

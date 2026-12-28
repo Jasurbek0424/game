@@ -13,7 +13,7 @@ const wild = (c) => c[0] === 'W';
 const pointOf = (c) => (wild(c) ? 50 : /\d/.test(c[1]) ? Number(c[1]) : 20);
 export const pointsOf = (hand) => hand.reduce((n, c) => n + pointOf(c), 0);
 
-export const meta = { id: 'uno', minPlayers: 2, maxPlayers: 6 };
+export const meta = { id: 'uno', minPlayers: 2, maxPlayers: 10 };
 
 export const defaultOptions = {
   handSize: 7,
@@ -77,13 +77,16 @@ function take(g, p, n, ev) {
 
 export function startRound(g) {
   g.round++;
-  g.deck = shuffle([...DECK], g.rnd);
   g.starter = (g.starter + 1) % g.players.length;
   g.turn = g.starter;
   g.dir = 1;
   g.pending = 0;
   g.drawn = g.uno = g.results = g.roundWinner = null;
-  for (const p of g.players) { p.hand = g.deck.splice(-g.options.handSize); p.called = false; }
+  // odam ko'p bo'lsa koloda kichik qoladi, unda raqamli karta bo'lishi shart
+  do {
+    g.deck = shuffle([...DECK], g.rnd);
+    for (const p of g.players) { p.hand = g.deck.splice(-g.options.handSize); p.called = false; }
+  } while (!g.deck.some((c) => /\d/.test(valueOf(c))));
   // birinchi ochilgan karta doim raqam bo'ladi
   let i = g.deck.length - 1;
   while (!/\d/.test(valueOf(g.deck[i]))) i--;
@@ -251,6 +254,31 @@ export function view(g, id) {
     players: g.players.map((p) => ({ id: p.id, count: p.hand.length, score: p.score, out: false, place: p.id === g.roundWinner ? 1 : 0 })),
     results: g.results, winner: g.winner,
   };
+}
+
+/** Xonadan chiqarilgan odam: kartalari koloda tagiga qaytadi, navbati bo'lsa keyingisiga o'tadi */
+export function removePlayer(g, id) {
+  const ev = [], i = g.players.findIndex((p) => p.id === id), [p] = g.players.splice(i, 1), n = g.players.length;
+  if (g.results) g.results = g.results.filter((r) => r.id !== id);
+  if (g.uno === id) g.uno = null;
+  if (i <= g.starter) g.starter--;
+  if (n < 2) {
+    g.phase = 'gameEnd';
+    g.winner = g.players[0]?.id ?? null;
+    g.results ??= g.players.map((x) => ({ id: x.id, hand: [...x.hand], add: 0, total: x.score, reset: false, out: false }));
+    ev.push({ t: 'gameEnd', winner: g.winner });
+    return ev;
+  }
+  if (g.phase !== 'play') return ev;
+  g.deck.unshift(...p.hand);
+  if (i < g.turn) g.turn--;
+  else if (i === g.turn) {
+    g.turn = (g.dir === 1 ? i : i - 1 + n) % n;
+    g.drawn = null;
+    ev.push({ t: 'turn' });
+    if (g.pending && !g.players[g.turn].hand.some((c) => canPlay(g, c))) takePending(g, ev);
+  }
+  return ev;
 }
 
 /** O'rtada qo'shilgan odam keyingi raunddan, eng past ochko bilan kiradi */

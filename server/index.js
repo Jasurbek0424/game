@@ -25,10 +25,11 @@ const server = http.createServer((req, res) => {
   if (p === '/admin/rooms' || p.startsWith('/admin/rooms/')) {
     if (!ADMIN) { res.writeHead(404).end(); return; }
     if (!crypto.timingSafeEqual(sha(req.headers.authorization ?? ''), ADMIN)) { res.writeHead(401).end(); return; }
-    const code = p.slice('/admin/rooms/'.length);
-    if (code) { // DELETE /admin/rooms/ABCD xonani yopadi
+    const [code, id] = p.slice('/admin/rooms/'.length).split('/');
+    if (code) { // DELETE /admin/rooms/ABCD xonani yopadi, /admin/rooms/ABCD/id bitta odamni chiqaradi
       if (req.method !== 'DELETE') { res.writeHead(405).end(); return; }
-      rooms.get(code)?.close('Xonani administrator yopdi. Boshqa xona ochishingiz mumkin.');
+      if (id) rooms.get(code)?.kick(id);
+      else rooms.get(code)?.close('Xonani administrator yopdi. Boshqa xona ochishingiz mumkin.');
       res.writeHead(204).end();
       return;
     }
