@@ -60,7 +60,7 @@ O'yindan chiqqan odam o'rniga bot o'ynaydi, xona egasi uni (yoki istalgan o'yinc
 
 ## UNO
 
-O'yin kirish ekranida tanlanadi, xona egasi uni lobbida ham almashtira oladi, har birining sozlamasi alohida. Standart qoidalardan farqlari: +2 va +4 ni ustiga tashlab o'tkazsa bo'ladi (sozlamada o'chiriladi), +4 ga e'tiroz bildirish yo'q (server noto'g'ri +4 ni o'zi qabul qilmaydi), birinchi ochilgan karta doim raqam.
+O'yin kirish ekranida tanlanadi, xona egasi uni lobbida ham almashtira oladi, har birining sozlamasi alohida. Standart qoidalardan farqlari: raqami yoki belgisi bir xil kartalarni bitta navbatda ketma-ket tashlasa bo'ladi (+2, +4 va taqiqlar qo'shiladi), +2 va +4 ni ustiga tashlab o'tkazsa bo'ladi (sozlamada o'chiriladi), +4 ga e'tiroz bildirish yo'q (server noto'g'ri +4 ni o'zi qabul qilmaydi), birinchi ochilgan karta doim raqam.
 
 ## Durak
 

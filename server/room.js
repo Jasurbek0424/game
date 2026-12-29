@@ -282,11 +282,11 @@ export class Room {
     this.timer = setTimeout(() => {
       let a = this.G.autoMove(g, cur.id);
       // onlayn odam o'rniga mast yoki rang tanlanmaydi: dama va qora karta qo'lida qoladi
-      if (m?.ws && a.suit) a = { t: g.drawn ? 'pass' : 'draw' };
+      if (m?.ws && (a.suit || g.chain)) a = { t: g.drawn || g.chain ? 'pass' : 'draw' };
       const r = this.G.act(g, cur.id, a);
       if (r.error) return;
       // vaqti tugagan odamning shu navbati tezda yakunlanadi, yangi navbatiga esa to'liq vaqt beriladi
-      const same = this.G.current(g)?.id === cur.id && (g.drawn || g.cover || g.table?.some((x) => !x.d));
+      const same = this.G.current(g)?.id === cur.id && (g.drawn || g.chain || g.cover || g.table?.some((x) => !x.d));
       this.push(r.events, same ? 1400 : undefined);
       this.schedule(r.events);
     }, wait);

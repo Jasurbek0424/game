@@ -47,6 +47,7 @@ export function createGame(ids, options, rnd = Math.random) {
     deck: [], discard: [], suit: null, // suit: hozirgi rang
     turn: 0, dir: 1, starter: -1, round: 0,
     drawn: null, // shu navbatda olingan karta, faqat shuni tashlash mumkin
+    chain: null, chainN: 0, // shu navbatda tashlangan karta turi va soni, shu turdagisini yana tashlash mumkin
     pending: 0,
     uno: null, // bitta kartasi qolib «UNO» demagan odam, keyingi yurishgacha tutsa bo'ladi
     phase: 'idle', // idle | play | roundEnd | gameEnd
@@ -81,7 +82,7 @@ export function startRound(g) {
   g.turn = g.starter;
   g.dir = 1;
   g.pending = 0;
-  g.drawn = g.uno = g.results = g.roundWinner = null;
+  g.drawn = g.chain = g.uno = g.results = g.roundWinner = null;
   // odam ko'p bo'lsa koloda kichik qoladi, unda raqamli karta bo'lishi shart
   do {
     g.deck = shuffle([...DECK], g.rnd);
@@ -99,6 +100,7 @@ export function startRound(g) {
 /** Navbatdagi odam shu kartani tashlay oladimi */
 export function canPlay(g, card) {
   const v = valueOf(card), t = top(g);
+  if (g.chain) return v === g.chain;
   if (g.pending) return wild(card) ? v === 'F' : v === 'D' && valueOf(t) === 'D';
   if (g.drawn && card !== g.drawn) return false;
   if (wild(card)) return v === 'W' || !g.options.strictFour || !g.players[g.turn].hand.some((c) => colorOf(c) === g.suit);
@@ -107,7 +109,7 @@ export function canPlay(g, card) {
 
 function pass(g, n = 1) {
   g.turn = step(g, n);
-  g.drawn = null;
+  g.drawn = g.chain = null;
 }
 
 function takePending(g, ev) {
@@ -132,6 +134,19 @@ function endRound(g, w, ev) {
   } else g.phase = 'roundEnd';
 }
 
+/** Navbat tugadi: ketma-ket tashlangan kartalarning ta'siri birga ishlaydi */
+function finishTurn(g, p, ev) {
+  const over = !p.hand.length, v = g.chain, n = g.players.length;
+  if (p.hand.length === 1 && !p.called) g.uno = p.id;
+  p.called = false;
+  // har taqiq bitta odamni o'tkazadi (o'zini emas), ikki kishida yo'nalish kartasi ham raqibni o'tkazib yuboradi
+  const skip = over ? 0 : v === 'S' ? Math.min(g.chainN, n - 1) : v === 'R' && n === 2 ? 1 : 0;
+  for (let k = 1; k <= skip; k++) ev.push({ t: 'skip', id: g.players[step(g, k)].id });
+  pass(g, skip + 1);
+  if (g.pending && (over || !g.options.stacking || !g.players[g.turn].hand.some((c) => canPlay(g, c)))) takePending(g, ev);
+  if (over) endRound(g, p, ev);
+}
+
 /**
  * Navbatdagi odam: {t:'play',card,suit?,uno?} | {t:'draw'} | {t:'pass'}.
  * Navbatsiz ham mumkin: {t:'uno'} o'zi uchun, {t:'catch'} «UNO» demagan odamni tutish.
@@ -144,7 +159,7 @@ export function act(g, id, a) {
 
   if (a.t === 'uno') {
     if (g.uno === id) g.uno = null;
-    else if (mine && !p.called && p.hand.length === 2) p.called = true; // tashlashdan oldin aytib qo'yish
+    else if (mine && !p.called && (p.hand.length === 2 || (g.chain && p.hand.length === 1))) p.called = true; // tashlashdan oldin aytib qo'yish
     else return { error: 'Hozir «UNO» deyish shart emas' };
     return { events: [{ t: 'uno', id }] };
   }
@@ -160,6 +175,7 @@ export function act(g, id, a) {
   if (!mine) return { error: 'Hozir sizning navbatingiz emas' };
 
   if (a.t === 'draw') {
+    if (g.chain) return { error: 'Yana tashlang yoki navbatni o‘tkazing' };
     if (g.drawn) return { error: 'Bu navbatda karta olib bo‘ldingiz' };
     g.uno = null;
     if (g.pending) { takePending(g, ev); return { events: ev }; }
@@ -171,6 +187,11 @@ export function act(g, id, a) {
     return { events: ev };
   }
 
+  if (a.t === 'pass' && g.chain) {
+    ev.push({ t: 'turn' });
+    finishTurn(g, p, ev);
+    return { events: ev };
+  }
   if (a.t === 'pass') {
     if (!g.drawn) return { error: 'Avval bitta karta oling' };
     pass(g);
@@ -182,6 +203,7 @@ export function act(g, id, a) {
   const i = p.hand.indexOf(a.card);
   if (i < 0) return { error: 'Bu karta sizda yo‘q' };
   if (!canPlay(g, a.card)) {
+    if (g.chain) return { error: 'Endi faqat xuddi shunday kartani tashlay olasiz' };
     if (g.pending) return { error: `${valueOf(top(g)) === 'D' ? '+2 yoki +4' : '+4'} tashlang yoki ${g.pending} ta karta oling` };
     if (!g.drawn && valueOf(a.card) === 'F') return { error: 'Qo‘lingizda stoldagi rang bor, +4 tushmaydi' };
     return { error: g.drawn ? 'Faqat hozir olgan kartangizni tashlay olasiz' : 'Bu karta mos kelmaydi' };
@@ -195,27 +217,17 @@ export function act(g, id, a) {
   g.uno = null;
   ev.push({ t: 'play', id, card: a.card, suit: wild(a.card) ? a.suit : undefined });
 
-  if (p.hand.length === 1) {
-    if (a.uno === true && !p.called) ev.push({ t: 'uno', id });
-    if (a.uno !== true && !p.called) g.uno = id;
-  }
-  p.called = false;
-
-  const over = !p.hand.length, v = valueOf(a.card);
-  const plus = v === 'D' ? 2 : v === 'F' ? 4 : 0;
-  if (v === 'R' && !over) {
+  const v = valueOf(a.card);
+  g.chainN = g.chain ? g.chainN + 1 : 1;
+  g.chain = v;
+  g.pending += v === 'D' ? 2 : v === 'F' ? 4 : 0;
+  if (p.hand.length === 1 && a.uno === true && !p.called) { ev.push({ t: 'uno', id }); p.called = true; }
+  if (v === 'R' && p.hand.length) {
     g.dir = -g.dir;
     ev.push({ t: 'reverse', id });
   }
-  // ikki kishida yo'nalish kartasi ham raqibni o'tkazib yuboradi
-  if (!over && (v === 'S' || (v === 'R' && g.players.length === 2))) {
-    ev.push({ t: 'skip', id: g.players[step(g)].id });
-    pass(g);
-  }
-  pass(g);
-  g.pending += plus;
-  if (g.pending && (over || !g.options.stacking || !g.players[g.turn].hand.some((c) => canPlay(g, c)))) takePending(g, ev);
-  if (over) endRound(g, p, ev);
+  // shu turdagi karta yana bor: navbat o'zida qoladi, tashlaydi yoki «Bo'ldi» deydi
+  if (!p.hand.some((c) => valueOf(c) === v)) finishTurn(g, p, ev);
   return { events: ev };
 }
 
@@ -231,7 +243,9 @@ export function autoMove(g, id) {
     if (wild(c)) return (valueOf(c) === 'F' ? -20 : -15) + (danger ? 30 : 0); // qora kartalar keyinga saqlanadi
     return pointOf(c) / 4 + count(colorOf(c)) * 2 + (danger && 'SRD'.includes(valueOf(c)) ? 20 : 0);
   };
-  const card = ok.sort((a, b) => value(b) - value(a))[0];
+  if (g.chain && wild(ok[0]) && p.hand.length > 3) return { t: 'pass' }; // ikkinchi qora karta keyinga saqlanadi
+  // ketma-ket tashlaganda qo'lda eng ko'p rang oxirida, stol ustida qoladi
+  const card = ok.sort((a, b) => (g.chain ? count(colorOf(a)) - count(colorOf(b)) : value(b) - value(a)))[0];
   const move = { t: 'play', card, uno: g.rnd() < 0.85 }; // ba'zan «UNO» deyishni unutadi
   if (wild(card)) move.suit = [...COLORS].sort((a, b) => count(b) - count(a))[0];
   return move;
@@ -247,7 +261,7 @@ export function view(g, id) {
     top: top(g) ?? null,
     discardCount: g.discard.length,
     suit: g.suit, deck: g.deck.length,
-    cover: null, drawn: !!g.drawn, pending: g.pending,
+    cover: null, drawn: !!g.drawn, chain: g.chain, pending: g.pending,
     uno: g.uno, called: !!me?.called, target: g.options.target,
     hand: me ? me.hand : [],
     playable: mine ? me.hand.filter((c) => canPlay(g, c)) : [],
@@ -274,7 +288,7 @@ export function removePlayer(g, id) {
   if (i < g.turn) g.turn--;
   else if (i === g.turn) {
     g.turn = (g.dir === 1 ? i : i - 1 + n) % n;
-    g.drawn = null;
+    g.drawn = g.chain = null;
     ev.push({ t: 'turn' });
     if (g.pending && !g.players[g.turn].hand.some((c) => canPlay(g, c))) takePending(g, ev);
   }

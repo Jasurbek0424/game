@@ -94,8 +94,55 @@ test('karta olish: mos kelsa faqat o‘shani tashlaydi, mos kelmasa navbat o‘t
   G.act(g, 'p0', { t: 'draw' });
   assert.equal(turn(g), 'p1');
 });
+const pass = (g, id) => { const r = G.act(g, id, { t: 'pass' }); assert.ok(!r.error, r.error); return r; };
+test('ketma-ket: bir xil raqamlar bitta navbatda tushadi', () => {
+  const g = setup([['B51', 'R51', 'G51', 'R91', 'WW1'], REST], 'B71');
+  play(g, 'p0', 'B51');
+  assert.equal(turn(g), 'p0');
+  assert.deepEqual(G.view(g, 'p0').playable, ['R51', 'G51']);
+  fails(g, 'p0', { t: 'play', card: 'R91' });
+  fails(g, 'p0', { t: 'draw' });
+  fails(g, 'p1', { t: 'play', card: 'B11' });
+  play(g, 'p0', 'R51');
+  assert.equal(g.suit, 'R');
+  pass(g, 'p0'); // yashil 5 ni qoldirdi
+  assert.equal(turn(g), 'p1');
+  assert.equal(g.chain, null);
+});
+test('ketma-ket: +2, +4 yig‘iladi, taqiq va yo‘nalish qo‘shiladi', () => {
+  let g = setup([['RD1', 'GD1', ...REST], REST, REST], 'R71');
+  play(g, 'p0', 'RD1'); assert.equal(g.players[1].hand.length, 3);
+  play(g, 'p0', 'GD1'); assert.equal(g.players[1].hand.length, 7); assert.equal(turn(g), 'p2');
+  g = setup([['RD1', 'GD1', ...REST], ['YD1', 'BD1', 'R11'], REST], 'R71');
+  play(g, 'p0', 'RD1'); pass(g, 'p0'); assert.equal(g.pending, 2);
+  play(g, 'p1', 'YD1'); play(g, 'p1', 'BD1'); assert.equal(g.players[2].hand.length, 3 + 6);
+  g = setup([['WF1', 'WF2', 'G11', 'G21'], REST, REST], 'R71');
+  play(g, 'p0', 'WF1', 'G'); play(g, 'p0', 'WF2', 'Y'); // tanlangan rang qo'lda bo'lsa ham ikkinchisi tushadi
+  assert.equal(g.players[1].hand.length, 3 + 8); assert.equal(g.suit, 'Y');
+  for (const [n, to] of [[2, 'p0'], [3, 'p0'], [4, 'p3']]) {
+    g = setup([['RS1', 'GS1', ...REST], ...Array(n - 1).fill(REST)], 'R71');
+    play(g, 'p0', 'RS1'); play(g, 'p0', 'GS1'); assert.equal(turn(g), to);
+  }
+  g = setup([['RR1', 'GR1', ...REST], REST, REST], 'R71');
+  play(g, 'p0', 'RR1'); play(g, 'p0', 'GR1'); assert.equal(g.dir, 1); assert.equal(turn(g), 'p1');
+  g = setup([['RR1', 'GR1', ...REST], REST], 'R71');
+  play(g, 'p0', 'RR1'); play(g, 'p0', 'GR1'); assert.equal(turn(g), 'p0');
+});
+test('ketma-ket: oxirgi ikkitasi bilan yutadi, «UNO» navbat tugaganda tekshiriladi', () => {
+  const hands = [['R51', 'G51'], REST, REST];
+  let g = setup(hands, 'R71');
+  play(g, 'p0', 'R51'); fails(g, 'p1', { t: 'catch' });
+  play(g, 'p0', 'G51'); assert.equal(g.roundWinner, 'p0');
+  g = setup(hands, 'R71');
+  play(g, 'p0', 'R51'); pass(g, 'p0'); assert.equal(g.uno, 'p0');
+  g = setup(hands, 'R71');
+  play(g, 'p0', 'R51'); assert.ok(!G.act(g, 'p0', { t: 'uno' }).error); pass(g, 'p0'); assert.equal(g.uno, null);
+  g = setup([['RD1', 'GD1', ...REST], REST, REST], 'R71'); // o'rtada chiqarilsa ham o'yin davom etadi
+  play(g, 'p0', 'RD1'); G.removePlayer(g, 'p0');
+  assert.equal(g.chain, null); assert.equal(g.pending, 0); assert.equal(g.players[0].hand.length, 5); assert.equal(turn(g), 'p2');
+});
 test('UNO demagan odam tutilsa 2 ta oladi', () => {
-  const hands = [['R11', 'G11'], ['R21', ...REST], REST];
+  const hands = [['R11', 'G91'], ['R21', ...REST], REST];
   let g = setup(hands, 'R71');
   play(g, 'p0', 'R11');
   assert.equal(g.uno, 'p0');
@@ -176,7 +223,7 @@ test('xona: egasi o‘yinni almashtiradi, «UNO» navbat vaqtini cho‘zmaydi', 
     assert.equal(wa.sent.at(-1).game.hand.length, 7);
     r.handle(a, { t: 'game', id: '108' });
     assert.equal(r.G.meta.id, 'uno'); // o'yin ketayotganda almashmaydi
-    r.game.players[0].hand = ['R11', 'G11']; r.game.discard = ['R71']; r.game.suit = 'R'; r.game.turn = 0;
+    r.game.players[0].hand = ['R11', 'G91']; r.game.discard = ['R71']; r.game.suit = 'R'; r.game.turn = 0;
     r.handle(a, { t: 'act', a: { t: 'play', card: 'R11' } });
     r.deadline -= 5000;
     const before = r.deadline;

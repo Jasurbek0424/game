@@ -5,7 +5,7 @@ export type Result = { id: string; hand: string[]; add: number; total: number; r
 export type Pair = { a: string; d: string | null };
 export type Game = {
   phase: 'play' | 'roundEnd' | 'gameEnd'; round: number; turn: string | null; top: string | null; discardCount: number; suit: string; deck: number;
-  dir?: 1 | -1; uno?: string | null; called?: boolean; target?: number; // faqat UNO
+  dir?: 1 | -1; uno?: string | null; called?: boolean; chain?: string | null; target?: number; // faqat UNO
   table?: Pair[]; trumpCard?: string | null; attacker?: string; defender?: string; taking?: boolean; targets?: Record<string, string[]>; // faqat Durak
   cover: '8' | 'A' | null; drawn: boolean; pending: number; hand: string[]; playable: string[];
   players: { id: string; count: number; score: number; out: boolean; place: number }[]; results: Result[] | null; winner: string | null;

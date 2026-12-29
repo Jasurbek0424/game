@@ -319,6 +319,7 @@ function rules() {
     h('p', {}, 'Aloqangiz uzilsa mashinangizni bot haydab turadi, qaytsangiz rul yana sizda. Birinchi odam marraga kelgach, qolganlar 40 soniya kutiladi.')));
   if (uno()) return openModal('', head('UNO qoidalari'), h('div.rules', {},
     h('p', {}, 'Stoldagi kartaning rangiga yoki raqamiga (belgisiga) mos karta tashlang. Mosi bo‘lmasa kolodadan bitta oling: u tushsa tashlashingiz mumkin, tushmasa navbat o‘tadi.'),
+    r('Ketma-ket', 'Raqami yoki belgisi bir xil kartalaringizni bitta navbatda ustma-ust tashlaysiz, masalan ko‘k 5 va qizil 5. Istamasangiz «Bo‘ldi» ni bosing. Ta’siri qo‘shiladi: ikkita +2 keyingi odamga +4, ikkita +4 esa +8 bo‘ladi, ikkita taqiq ikki kishini o‘tkazadi, ikkita yo‘nalish ikki marta buriladi'),
     r('Taqiq', 'Keyingi odam navbatini yo‘qotadi'), r('Yo‘nalish', 'O‘yin teskari tomonga aylanadi. Ikki kishida raqib navbatini yo‘qotadi'),
     r('+2', 'Keyingi odam 2 ta oladi va navbati o‘tadi'), r('Rang', 'Istalgan kartaga tushadi, rangni siz tanlaysiz'),
     r('+4', `Rangni siz tanlaysiz, keyingi odam 4 ta oladi va navbati o‘tadi. ${o?.strictFour === false ? 'Istalgan payt tushadi' : 'Faqat qo‘lingizda stoldagi rang bo‘lmasa tushadi'}`),
@@ -378,9 +379,9 @@ function buildGame() {
 }
 function action() {
   const g = st?.game; if (!g || g.turn !== me.id) return;
-  net.send({ t: 'act', a: { t: durak() ? (g.defender === me.id ? 'draw' : 'pass') : g.drawn ? 'pass' : 'draw' } });
+  net.send({ t: 'act', a: { t: durak() ? (g.defender === me.id ? 'draw' : 'pass') : g.drawn || g.chain ? 'pass' : 'draw' } });
 }
-stage.onDeckTap = () => { const g = st?.game; if (g?.turn === me.id && !g.drawn && !durak()) action(); };
+stage.onDeckTap = () => { const g = st?.game; if (g?.turn === me.id && !g.drawn && !g.chain && !durak()) action(); };
 hand.onPlay = (card) => {
   if (durak()) {
     const on = st?.game?.targets?.[card] ?? [], go = (x?: string) => net.send({ t: 'act', a: { t: 'play', card, on: x } });
@@ -397,7 +398,7 @@ hand.onPlay = (card) => {
 };
 hand.onBad = (card) => {
   const g = st?.game; if (!g || g.phase !== 'play') return;
-  toast(g.turn !== me.id ? 'Navbatingizni kuting' : isUno(card) && g.drawn ? 'Faqat hozir olgan kartangizni tashlay olasiz' : isUno(card) && card[1] === 'F' && !g.pending ? 'Qo‘lingizda stoldagi rang bor, +4 tushmaydi' : `${cardName(card)} mos kelmaydi`); sfx.bad();
+  toast(g.turn !== me.id ? 'Navbatingizni kuting' : g.chain ? 'Endi faqat xuddi shunday kartani tashlay olasiz' : isUno(card) && g.drawn ? 'Faqat hozir olgan kartangizni tashlay olasiz' : isUno(card) && card[1] === 'F' && !g.pending ? 'Qo‘lingizda stoldagi rang bor, +4 tushmaydi' : `${cardName(card)} mos kelmaydi`); sfx.bad();
 };
 
 /** Durak: stoldagi juftliklar. 3D da telefonda o'qib bo'lmaydi, shuning uchun stol ustida HTML kartalar */
@@ -420,10 +421,10 @@ function renderGame(s: State, g: Game) {
   hand.el.classList.toggle('mine', mine);
   u.pill.classList.toggle('mine', mine);
   u.act.hidden = !mine || locked;
-  u.act.textContent = g.pending ? `${g.pending} ta olish` : g.drawn ? (uno() ? 'Qoldirish' : 'Menda yo‘q') : 'Karta olish';
+  u.act.textContent = g.chain && mine ? 'Bo‘ldi' : g.pending ? `${g.pending} ta olish` : g.drawn ? (uno() ? 'Qoldirish' : 'Menda yo‘q') : 'Karta olish';
   u.act.classList.toggle('soft', g.playable.length > 0);
-  u.status.textContent = !my ? 'Tomosha qilyapsiz' : my.out ? 'Siz o‘yindan chiqdingiz' : my.place && g.phase === 'play' ? `Siz ${my.place}-bo‘lib chiqdingiz` : mine ? (g.pending ? `Sizga +${g.pending} keldi` : g.cover ? (g.cover === '8' ? '8 ni yoping' : 'Tuzni yoping') : 'Navbat sizda') : g.phase === 'play' ? `${name(g.turn)} o‘ynayapti` : 'Raund tugadi';
-  u.sub.textContent = !my ? 'Keyingi raunddan qo‘shilasiz' : my.place && g.phase === 'play' ? `${name(g.turn)} o‘ynayapti` : mine && g.pending ? 'Tashlang yoki oling' : mine && !g.playable.length ? 'Mos karta yo‘q' : `Ochkongiz: ${my.score}`;
+  u.status.textContent = !my ? 'Tomosha qilyapsiz' : my.out ? 'Siz o‘yindan chiqdingiz' : my.place && g.phase === 'play' ? `Siz ${my.place}-bo‘lib chiqdingiz` : mine ? (g.chain ? 'Yana tashlaysizmi?' : g.pending ? `Sizga +${g.pending} keldi` : g.cover ? (g.cover === '8' ? '8 ni yoping' : 'Tuzni yoping') : 'Navbat sizda') : g.phase === 'play' ? `${name(g.turn)} o‘ynayapti` : 'Raund tugadi';
+  u.sub.textContent = !my ? 'Keyingi raunddan qo‘shilasiz' : my.place && g.phase === 'play' ? `${name(g.turn)} o‘ynayapti` : mine && g.chain ? 'Xuddi shunday kartangiz bor' : mine && g.pending ? 'Tashlang yoki oling' : mine && !g.playable.length ? 'Mos karta yo‘q' : `Ochkongiz: ${my.score}`;
   if (durak() && my && !my.place && g.phase === 'play') {
     const def = g.defender === me.id, first = !g.table?.length;
     u.act.hidden = !mine || locked || first;
@@ -438,7 +439,7 @@ function renderGame(s: State, g: Game) {
     document.querySelector('.topbar .dir')!.textContent = g.players.length > 2 ? (g.dir === 1 ? '↻' : '↺') : '';
     if (g.uno !== unoWho) { unoWho = g.uno ?? null; unoAt = performance.now(); if (unoWho && unoWho !== me.id) setTimeout(() => st?.game && gameUi && renderGame(st, st.game), 1220); }
     // aytishga ulgursin deb, tutish tugmasi biroz kechroq chiqadi
-    const own = g.uno === me.id || (mine && !locked && !g.called && g.hand.length === 2 && g.playable.length > 0);
+    const own = g.uno === me.id || (mine && !locked && !g.called && (g.hand.length === 2 && g.playable.length > 0 || !!g.chain && g.hand.length === 1));
     const caught = !!my && !own && !!g.uno && g.uno !== me.id && performance.now() - unoAt > 1200;
     u.call.hidden = g.phase !== 'play' || !(own || caught);
     u.call.classList.toggle('catch', caught);
