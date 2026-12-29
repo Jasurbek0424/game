@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildTrack, CARS, HALF, botInput, makeRace, pack, speedOf, spotsOf, standings, step, TRACKS } from '../server/race/sim.js';
+import { buildTrack, CARS, HALF, botInput, gapOf, ITEMS, makeRace, pack, roadAt, speedOf, spotsOf, standings, step, TRACKS } from '../server/race/sim.js';
 import * as G from '../server/games/race.js';
 import { Room } from '../server/room.js';
 
@@ -127,6 +127,44 @@ test('kuchlar: quti olinadi va qaytadi, nitro tezlatadi, zarbani qalqon to‘sad
   const top = (n) => { const s = solo('ilon'); for (let i = 0; i < 240; i++) { if (n && i > 100) s.me.boost = 1; step(s.r, 1 / 60, botInput(s.r.track, s.me, s.r.cars)); } return speedOf(s.me); };
   assert.ok(top(true) > top(false) * 1.15);
   g.race.time += 7; assert.deepEqual(G.snapshot(g).b, []);
+});
+
+/** Mashinalar joyida turadi, o'qlar qayerga tegishi ko'rinsin */
+const range = (n, at) => {
+  const g = game(men(...CARS.slice(0, n).map((c) => c.id)), { fill: false }), t = g.race.track;
+  go(g, 4.05); g.spots = []; g.back = [];
+  const cars = Array.from({ length: n }, (_, i) => g.race.cars.find((c) => c.id === 'p' + i));
+  const hold = () => cars.forEach((c, i) => { const [s, lat] = at[i], p = roadAt(t, s, lat); Object.assign(c, { ...p, vx: 0, vz: 0, dist: s, was: s, sent: s, lat, at: Math.round(s / t.step) % t.n, age: 0, heard: g.race.time }); });
+  const fire = (i, kind) => { hold(); cars[i].item = ITEMS.indexOf(kind); g.events = []; G.message(g, 'p' + i, { t: 'use' }); assert.equal(cars[i].item, 0); };
+  const run = (sec) => { const got = []; for (let i = 0; i < sec * 20; i++) { hold(); G.tick(g, 0.05, on); got.push(...g.events.filter((e) => e[0] !== 'fire').map(([k, a, b]) => k + ':' + g.race.cars[a].id + '>' + g.race.cars[b].id)); g.events = []; } return got; };
+  return { g, cars, fire, run };
+};
+test('o‘qlar: har turi o‘z yo‘nalishida uradi, qalqon to‘sadi, otganning o‘ziga tegmaydi', () => {
+  let r = range(3, [[300, 0], [340, 0.5], [270, 0]]); // p1 oldinda, p2 orqada
+  r.fire(0, 'front'); assert.deepEqual(r.run(3), ['hit:p0>p1']); assert.equal(r.g.shots.length, 0);
+  r = range(3, [[300, 0], [340, 0.5], [270, 0]]);
+  r.fire(0, 'rear'); assert.deepEqual(r.run(3), ['hit:p0>p2']);
+  r = range(2, [[300, 0], [330, 5]]); // yonroqda: to'g'ri o'q tegmaydi, quvlovchisi tegadi
+  r.fire(0, 'front'); assert.deepEqual(r.run(3), []);
+  r.fire(0, 'rocket'); assert.deepEqual(r.run(3), ['hit:p0>p1']);
+  r = range(2, [[300, 0], [330, 5]]); r.cars[1].shield = 5;
+  r.fire(0, 'rocket'); assert.deepEqual(r.run(3), ['stop:p0>p1']); assert.ok(!r.cars[1].stun && !r.cars[1].shield);
+  r = range(4, [[300, 0], [330, -4.2], [331, 0], [332, 4.2]]); // uchtasi yoyilib ketadi
+  r.fire(0, 'triple'); assert.equal(r.g.shots.length, 3); assert.deepEqual(r.run(3).sort(), ['hit:p0>p1', 'hit:p0>p2', 'hit:p0>p3']);
+  r = range(4, [[300, 0], [420, 1], [600, -5], [250, 0]]); // shar yo'lidagini ham, birinchini ham uradi, orqadagiga tegmaydi
+  r.fire(0, 'orb'); assert.deepEqual(r.run(6), ['hit:p0>p1', 'hit:p0>p2']); assert.equal(r.g.shots.length, 0);
+  r = range(2, [[600, 0], [300, 0]]); r.fire(0, 'orb'); r.run(1); assert.equal(r.g.shots[0].to, null); // birinchining o'zi otsa nishonsiz uchadi
+  r.run(25); assert.equal(r.g.shots.length, 0);
+});
+test('o‘q aylana chegarasidan ham o‘tadi, holatda ko‘rinadi; poyga davomida hamma kuch uchraydi', () => {
+  const len = track.len, r = range(2, [[len - 15, 0], [len + 25, 0]]);
+  assert.ok(Math.abs(gapOf(track, len - 15, 25) - 40) < 1e-6 && Math.abs(gapOf(track, 25, len - 15) + 40) < 1e-6);
+  r.fire(0, 'rocket'); const [[id, kind, s, lat, v, w, to]] = G.snapshot(r.g).s;
+  assert.ok(id > 0 && ITEMS[kind] === 'rocket' && s >= 0 && Math.abs(lat) < 900 && v > 0 && Number.isFinite(w) && r.g.race.cars[to].id === 'p1');
+  assert.deepEqual(r.run(2), ['hit:p0>p1']); assert.equal(G.snapshot(r.g).s, undefined);
+  const seen = new Set(), g = game(men('ilon'), { laps: 3 }, 4), d = drive(g);
+  go(g, 300, () => { d(); for (const c of g.race.cars) if (c.item) seen.add(ITEMS[c.item]); });
+  assert.equal(g.phase, 'gameEnd'); assert.equal(seen.size, ITEMS.length - 1, [...seen].join());
 });
 
 test('chiqarilgan odam natijada yo‘q, raqamlar siljimaydi; birinchidan keyin cheksiz kutilmaydi', () => {

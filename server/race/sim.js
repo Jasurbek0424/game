@@ -7,10 +7,16 @@ export const CARS = [
   { id: 'qoplon', name: 'Qoplon', color: 0xffb020, top: 58.5, acc: 20, turn: 1.66, grip: 5.4 },
   { id: 'ilon', name: 'Ilon', color: 0x27d17c, top: 59, acc: 17, turn: 1.85, grip: 6.4 },
   { id: 'boron', name: 'Bo‘ron', color: 0xb45cff, top: 62.5, acc: 16, turn: 1.55, grip: 4.4 },
+  { id: 'lochin', name: 'Lochin', color: 0xeef2ff, top: 65.5, acc: 13.5, turn: 1.46, grip: 4.9 },
+  { id: 'arslon', name: 'Arslon', color: 0xff6a1a, top: 60, acc: 19, turn: 1.56, grip: 4.7 },
+  { id: 'bori', name: 'Bo‘ri', color: 0x5f7396, top: 57.5, acc: 21, turn: 1.72, grip: 6 },
+  { id: 'ajdar', name: 'Ajdar', color: 0x10c4bd, top: 63, acc: 15.5, turn: 1.6, grip: 5 },
+  { id: 'kiyik', name: 'Kiyik', color: 0xff5fa8, top: 58, acc: 18, turn: 1.95, grip: 6.6 },
 ];
 
 export const HALF = 9; // yo'lning yarim eni
-export const ITEMS = ['', 'nitro', 'shield', 'shock'];
+// rocket: oldindagini quvlaydi, front: oldinga, rear: orqaga, triple: uchta yoyilib, orb: birinchini quvlab yo'lidagilarni ham uradigan katta shar
+export const ITEMS = ['', 'nitro', 'shield', 'shock', 'rocket', 'front', 'rear', 'triple', 'orb'];
 const RADIUS = 1.5; // mashinalar to'qnashadigan doira
 
 // start doim 1-nuqtada (0, 0), birinchi to'g'ri yo'l +x tomonga
@@ -18,6 +24,10 @@ export const TRACKS = {
   shahar: { name: 'Tungi shahar', points: [[-150, 0], [0, 0], [150, 0], [240, 35], [262, 125], [200, 195], [110, 180], [45, 105], [-40, 110], [-75, 190], [-150, 235], [-240, 200], [-262, 100], [-225, 25]] },
   tog: { name: 'Tog‘ yo‘li', points: [[-150, 0], [0, 0], [130, 0], [215, 40], [205, 125], [120, 140], [75, 205], [140, 275], [90, 350], [-10, 330], [-35, 240], [-100, 190], [-185, 235], [-265, 190], [-225, 105], [-255, 30]] },
   sohil: { name: 'Sohil', points: [[-180, 0], [0, 0], [180, 0], [330, 30], [400, 130], [340, 230], [210, 235], [110, 180], [0, 200], [-90, 270], [-220, 280], [-320, 200], [-310, 80], [-250, 15]] },
+  chol: { name: 'Cho‘l', points: [[-200, 0], [0, 0], [200, 0], [340, 50], [370, 170], [270, 250], [130, 215], [0, 140], [-130, 170], [-230, 265], [-360, 250], [-410, 130], [-340, 25]] },
+  qish: { name: 'Qorli o‘rmon', points: [[-130, 0], [0, 0], [130, 0], [215, 45], [200, 125], [110, 155], [70, 220], [125, 290], [95, 370], [0, 385], [-65, 325], [-55, 235], [-110, 165], [-200, 170], [-270, 105], [-225, 25]] },
+  vulqon: { name: 'Vulqon', points: [[-150, 0], [0, 0], [140, 0], [230, -50], [325, -10], [330, 95], [240, 145], [140, 120], [60, 165], [55, 255], [-35, 310], [-130, 260], [-135, 160], [-225, 110], [-240, 30]] },
+  samarqand: { name: 'Samarqand', points: [[-160, 0], [0, 0], [160, 0], [225, 50], [230, 160], [165, 220], [65, 205], [0, 140], [-70, 115], [-125, 170], [-130, 255], [-195, 305], [-275, 260], [-290, 150], [-280, 60], [-230, 10]] },
 };
 
 /** Yopiq silliq chiziq, teng oraliqli nuqtalarga bo'lingan. 0-nuqta marra chizig'ida */
@@ -188,6 +198,20 @@ export function step(r, dt, input = FREE) {
     if (A) { a.x -= nx * push; a.z -= nz * push; a.vx -= nx * k; a.vz -= nz * k; a.hit = Math.max(a.hit, rel); }
     if (B) { b.x += nx * push; b.z += nz * push; b.vx += nx * k; b.vz += nz * k; b.hit = Math.max(b.hit, rel); }
   }
+}
+
+/** a dan b gacha yo'l bo'ylab eng qisqa masofa, aylana farqi hisobga olinmaydi: musbat bo'lsa b oldinda */
+export const gapOf = (t, a, b) => { const d = (((b - a) % t.len) + t.len) % t.len; return d > t.len / 2 ? d - t.len : d; };
+/** Yo'ldagi masofa va siljishdan sahnadagi joy */
+export function roadAt(t, s, lat) {
+  const f = (((s / t.step) % t.n) + t.n) % t.n, i = Math.floor(f) % t.n, j = (i + 1) % t.n, k = f - Math.floor(f), mix = (a) => a[i] + (a[j] - a[i]) * k, tx = mix(t.tx), tz = mix(t.tz);
+  return { x: mix(t.x) - tz * lat, z: mix(t.z) + tx * lat, heading: Math.atan2(tz, tx) };
+}
+/** O'q yo'l bo'ylab uchadi: v oldinga (orqaga otilsa manfiy), w yonga tezlik. Devordan qaytadi */
+export function moveShot(o, dt) {
+  o.s += o.v * dt; o.lat += o.w * dt;
+  const max = HALF - 0.8;
+  if (Math.abs(o.lat) > max) { o.lat = max * Math.sign(o.lat); o.w = -o.w; }
 }
 
 /** Oldindan orqaga: avval marraga kelganlar vaqti bo'yicha, keyin yo'ldagilar */

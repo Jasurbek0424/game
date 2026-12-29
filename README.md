@@ -68,10 +68,10 @@ Qo'shiladigan (podkidnoy) Durak, 36 karta. «O'tkazish» (perevodnoy) lobbida yo
 
 ## Neon poyga
 
-Karta o'yinlari bilan bir xil xona: kod, ovoz, chat. 6 kishigacha, bo'sh joylarni botlar to'ldiradi. Uchta yo'l (shahar, tog', sohil), beshta mashina, uchta kuch (nitro, qalqon, zarba).
+Karta o'yinlari bilan bir xil xona: kod, ovoz, chat. 6 kishigacha, bo'sh joylarni botlar to'ldiradi. Yettita yo'l (shahar, tog', sohil, cho'l, qorli o'rmon, vulqon, Samarqand), o'nta mashina, 1 dan 7 gacha aylana. Qutilardan nitro, qalqon, zarba va beshta o'q chiqadi: quvlovchi raketa, oldinga, orqaga, uchtalik va birinchini quvlaydigan katta shar.
 
 - `server/race/sim.js`: sof hisob (yo'llar, harakat, botlar). Server ham, brauzer ham shu faylni ishlatadi, turlari `sim.d.ts` da. Yangi yo'l `TRACKS` ga nuqtalar bilan qo'shiladi, burilishi juda tik bo'lsa test aytadi.
-- `server/games/race.js`: sanoq, qutilar, kuchlar, natija. `meta.realtime` bo'lgani uchun xona navbat o'rniga soat bilan yuradi (sekundiga 20 marta).
+- `server/games/race.js`: sanoq, qutilar, kuchlar, o'qlar (`SHOTS` da tezligi va kengligi, `LEAD`, `PACK`, `LAST` da qutidan chiqish ehtimoli), natija. O'q yo'l bo'ylab uchadi: joyi masofa va yonga siljish bilan saqlanadi. `meta.realtime` bo'lgani uchun xona navbat o'rniga soat bilan yuradi (sekundiga 20 marta).
 - Har kim o'z mashinasini o'zida hisoblaydi va joyini yuboradi, shuning uchun aloqa sekin bo'lsa ham rul kechikmaydi. Botlar va kuchlar serverda. 2,5 soniya xabar kelmasa mashinani server haydab turadi.
 - `client/src/race/`: `race.ts` ekranlar, `world.ts` sahna, `car.ts` mashina modeli, `power.ts` kuchlar ko'rinishi. Faqat poyga xonasida yuklanadi. Kuchsiz telefonlar uchun soya, bloom va blur ishlatilmaydi, kadr kechiksa tiniqlik va ko'rish masofasi o'zi kamayadi.
 

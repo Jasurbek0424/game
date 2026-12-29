@@ -9,14 +9,15 @@ export type Car = {
   at: number; lat: number; dist: number; done: number | null; lost: number; hit: number; age: number;
   item: number; boost: number; shield: number; stun: number;
 };
+export type Shot = { s: number; lat: number; v: number; w: number };
 export type Entry = { id: string; name: string; car: string; color?: number; bot: boolean };
 export type Input = { steer: number; brake: boolean };
 export type Race = { track: Track; laps: number; cars: Car[]; time: number };
-export type TrackId = 'shahar' | 'tog' | 'sohil';
+export type TrackId = 'shahar' | 'tog' | 'sohil' | 'chol' | 'qish' | 'vulqon' | 'samarqand';
 
 export const CARS: CarSpec[];
 export const HALF: number;
-export const ITEMS: readonly ['', 'nitro', 'shield', 'shock'];
+export const ITEMS: readonly ['', 'nitro', 'shield', 'shock', 'rocket', 'front', 'rear', 'triple', 'orb'];
 export const TRACKS: Record<TrackId, { name: string; points: [number, number][] }>;
 export function buildTrack(id?: string): Track;
 export function spotsOf(t: Track): Spot[];
@@ -29,6 +30,9 @@ export function rescue(t: Track, c: Car): void;
 export function botInput(t: Track, c: Car, cars: Car[]): Input;
 export function makeRace(track: Track, laps: number, entries: Entry[], rnd?: () => number): Race;
 export function step(r: Race, dt: number, input?: Input): void;
+export function gapOf(t: Track, a: number, b: number): number;
+export function roadAt(t: Track, s: number, lat: number): { x: number; z: number; heading: number };
+export function moveShot(o: Shot, dt: number): void;
 export function standings(r: Race): Car[];
 export function pack(r: Race): number[][];
 export function unpack(c: Car, a: number[]): void;

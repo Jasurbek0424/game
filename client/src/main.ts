@@ -233,12 +233,13 @@ function renderLobby(s: State) {
   const seg = <T,>(label: string, val: T, opts: [T, string][], key: string) => h('div.opt', {}, h('span', {}, label), h('div.seg', { role: 'group', 'aria-label': label }, opts.map(([v, t]) => h('button', { disabled: !host, 'aria-pressed': String(v === val), onclick: () => (key === 'kind' ? net.send({ t: 'game', id: v }) : set({ [key]: v })) }, t))));
   const bub = h('div.bubble.mine');
   const openOpts = lobbyUi?.root.querySelector('details')?.open;
-  const scroll = lobbyUi?.root.scrollTop ?? 0;
+  const scroll = lobbyUi?.root.scrollTop ?? 0, side = lobbyUi?.root.querySelector('.roads')?.scrollLeft;
   const root = h('div.panel.lobby', { 'data-cover': 'sheet' }, bub,
     h('div.coderow', {}, h('div', {}, h('small', {}, 'Xona kodi'), h('strong', {}, s.code)), h('button.btn', { onclick: share }, icon('share'), 'Do‘stlarni chaqirish')),
     seg('O‘yin', s.kind, [['108', '108'], ['uno', 'UNO'], ['durak', 'Durak'], ['race', 'Poyga']], 'kind'),
     racing() && view?.picker(),
-    racing() && seg('Yo‘l', o.track, [['shahar', 'Shahar'], ['tog', 'Tog‘'], ['sohil', 'Sohil']], 'track'),
+    racing() && seg(host ? 'Necha aylana' : 'Necha aylana (xona egasi tanlaydi)', o.laps, [[1, '1'], [2, '2'], [3, '3'], [5, '5'], [7, '7']], 'laps'),
+    racing() && view?.roads(o.track ?? 'shahar', host ? (track) => set({ track }) : null),
     h('ul.people', {}, s.members.map((m) => h('li', { class: m.online ? '' : 'gone' },
       h('img', { src: `/faces/${m.avatar}.webp`, alt: '', width: 40, height: 40 }),
       h('span', {}, m.name, m.id === me.id && h('em', {}, 'siz'), m.id === s.host && h('em', {}, 'xona egasi'), m.bot && h('em', {}, 'bot'), !m.online && h('em', {}, 'aloqada emas')),
@@ -247,8 +248,7 @@ function renderLobby(s: State) {
       host && !racing() && s.members.length < s.max && h('li', {}, h('button.addbot', { onclick: () => net.send({ t: 'bot' }) }, 'Bot qo‘shish'))),
     h('details', { open: !!openOpts, ontoggle: measure }, h('summary', {}, 'O‘yin sozlamalari'),
       ...(racing() ? [
-        seg('Necha aylana', o.laps, [[2, '2'], [3, '3'], [5, '5']], 'laps'),
-        seg('Kuchlar: nitro, qalqon, zarba', o.powers, [[false, 'yo‘q'], [true, 'ha']], 'powers'),
+        seg('Kuchlar va o‘qlar', o.powers, [[false, 'yo‘q'], [true, 'ha']], 'powers'),
         seg('Bo‘sh joylarga botlar', o.fill, [[false, 'yo‘q'], [true, 'ha']], 'fill')] : s.kind === 'durak' ? [
         seg('Necha marta durak bo‘lguncha', o.target, [[1, '1'], [3, '3'], [5, '5']], 'target'),
         seg('Hujumni keyingiga o‘tkazish', o.transfer, [[false, 'yo‘q'], [true, 'ha']], 'transfer')] : s.kind === 'uno' ? [
@@ -266,6 +266,8 @@ function renderLobby(s: State) {
   lobbyUi = { root, bub };
   mount(topbar(), root);
   root.scrollTop = scroll;
+  const roads = root.querySelector<HTMLElement>('.roads'), chosen = roads?.querySelector<HTMLElement>('[aria-checked=true]');
+  if (roads && chosen) roads.scrollLeft = side ?? chosen.offsetLeft - roads.clientWidth / 2 + chosen.offsetWidth / 2;
 }
 
 const topbar = () => h('div.topbar', {}, h('button.icon', { 'aria-label': 'Menyu', onclick: menu }, icon('menu')), h('span.code', {}, roomCode, h('span.dir')),
@@ -313,9 +315,12 @@ function rules() {
   if (racing()) return openModal('', head('Poyga qoidalari'), h('div.rules', {},
     h('p', {}, 'Gaz o‘zi bosiladi, siz faqat burasiz va kerak joyda tormoz berasiz. Belgilangan aylanani birinchi tugatgan yutadi.'),
     r('Boshqaruv', 'Telefonda ekrandagi tugmalar. Kompyuterda strelkalar yoki A/D, tormoz: pastga yoki probel, kuch: Shift'),
-    o?.powers === false ? null : r('Qutilar', 'Yo‘ldagi sariq qutiga kirsangiz bitta kuch olasiz. Yangisini olish uchun avval qo‘lingizdagisini ishlating'),
-    o?.powers === false ? null : r('Nitro', '2 soniya tezlashasiz'), o?.powers === false ? null : r('Qalqon', '5 soniya zarbadan himoya qiladi'),
+    o?.powers === false ? null : r('Qutilar', 'Yo‘ldagi sariq qutiga kirsangiz bitta kuch yoki o‘q olasiz. Yangisini olish uchun avval qo‘lingizdagisini ishlating'),
+    o?.powers === false ? null : r('Nitro', '2 soniya tezlashasiz'), o?.powers === false ? null : r('Qalqon', '5 soniya turadi, bitta zarba yoki o‘qni to‘sadi'),
     o?.powers === false ? null : r('Zarba', 'Oldingizdagi eng yaqin mashinani (90 metrgacha) aylantirib sekinlatadi'),
+    ...(o?.powers === false ? [] : [r('Raketa', 'Oldingizdagi eng yaqin raqibni (160 metrgacha) orqasidan quvib uradi'), r('Oldinga', 'To‘g‘riga uchadi, raqib bilan bir chiziqda turib oting'),
+      r('Orqaga', 'Orqangizdan kelayotganni uradi'), r('Uch o‘q', 'Uchtasi yoyilib oldinga uchadi, devordan qaytadi'), r('Shar', 'Birinchi o‘rindagini quvadi, yo‘lidagi hammani urib ketadi. Faqat orqada qolganlarga tushadi'),
+      h('p', {}, 'O‘q tekkan mashina aylanib sekinlaydi, keyin 3 soniya unga boshqasi ta’sir qilmaydi. «Orqangizda o‘q» yozuvi chiqsa va qalqoningiz bo‘lsa, shu payt yoqing.')]),
     h('p', {}, 'Aloqangiz uzilsa mashinangizni bot haydab turadi, qaytsangiz rul yana sizda. Birinchi odam marraga kelgach, qolganlar 40 soniya kutiladi.')));
   if (uno()) return openModal('', head('UNO qoidalari'), h('div.rules', {},
     h('p', {}, 'Stoldagi kartaning rangiga yoki raqamiga (belgisiga) mos karta tashlang. Mosi bo‘lmasa kolodadan bitta oling: u tushsa tashlashingiz mumkin, tushmasa navbat o‘tadi.'),

@@ -6,7 +6,7 @@ import type { CarSpec } from '../../../server/race/sim.js';
 type V = number[];
 type Shape = {
   len: number; wide: number; belt: number; hood: number; // uzunlik, en, bel balandligi, kapot balandligi
-  cab: [number, number]; roof: number; wing: number; round: number; // salon boshi va oxiri, tom, qanot, burun dumaloqligi
+  cab: [number, number]; roof: number; wing: number; round: number; stripe?: number; high?: boolean; // salon boshi va oxiri, tom, qanot, burun dumaloqligi, o'rtadagi yo'l-yo'l rang, baland tekis tom
 };
 const SHAPE: Record<string, Shape> = {
   chaqmoq: { len: 1, wide: 1, belt: 1, hood: 1, cab: [-1.6, 1.25], roof: 0.38, wing: 1, round: 0.6 },
@@ -14,6 +14,11 @@ const SHAPE: Record<string, Shape> = {
   qoplon: { len: 1.03, wide: 1.03, belt: 1.05, hood: 1.16, cab: [-1.6, 0.65], roof: 0.43, wing: 0.45, round: 0.95 },
   ilon: { len: 0.94, wide: 0.97, belt: 0.97, hood: 0.98, cab: [-1.35, 0.95], roof: 0.4, wing: 0, round: 0.7 },
   boron: { len: 1.05, wide: 1.02, belt: 1, hood: 1.05, cab: [-1.85, 0.95], roof: 0.41, wing: 1.25, round: 0.65 },
+  lochin: { len: 1.12, wide: 0.96, belt: 0.92, hood: 0.9, cab: [-1.25, 1.35], roof: 0.34, wing: 1.1, round: 0.5, stripe: 0xc8102e },
+  arslon: { len: 1.02, wide: 1.05, belt: 1.08, hood: 1.2, cab: [-1.7, 0.45], roof: 0.4, wing: 0, round: 1, stripe: 0x141414 },
+  bori: { len: 0.97, wide: 1.06, belt: 1.2, hood: 1.3, cab: [-2.05, 0.75], roof: 0.56, wing: 0, round: 1.05, high: true },
+  ajdar: { len: 1.09, wide: 1.03, belt: 0.94, hood: 0.93, cab: [-1.7, 1.45], roof: 0.36, wing: 1.45, round: 0.55, stripe: 0x0b2f4a },
+  kiyik: { len: 0.86, wide: 0.95, belt: 1.08, hood: 1.06, cab: [-1.75, 0.85], roof: 0.5, wing: 0, round: 0.9, high: true, stripe: 0xffffff },
 };
 const R = 0.345, AXLE = 1.37, ARCH = 0.395;
 
@@ -86,7 +91,7 @@ export class Garage {
 
   /** +x tomonga qaragan mashina: kuzov, mayda qismlar va chiroqlar, tagidagi nur */
   car(spec: CarSpec, color = spec.color) {
-    const s = SHAPE[spec.id], tone = new THREE.Color(color), body = [tone.r, tone.g, tone.b], L = s.len;
+    const s = SHAPE[spec.id], tone = new THREE.Color(color), body = [tone.r, tone.g, tone.b], L = s.len, two = new THREE.Color(s.stripe ?? color), band = [two.r, two.g, two.b];
     const m = new Skin(), e = new Skin();
     // x, yarim en, bel balandligi, o'rtadagi qavariqlik, pastki chet
     const keys = [
@@ -100,14 +105,14 @@ export class Garage {
       return [[X, lo, w * 0.965], [X, y(0.3), w], [X, y(0.62), w * 0.985], [X, y(0.86), w * 0.95], [X, b - 0.01, w * 0.88], [X, b + crown * 0.4, w * 0.7], [X, b + crown * 0.8, w * 0.4], [X, b + crown, 0]];
     };
     const grid = xs.map((x) => mirror(half(x)));
-    m.loft(grid, 0.45, () => body);
+    m.loft(grid, 0.45, (_, k) => (k === 6 || k === 7 ? band : body)); // kapot o'rtasidagi chiziq
     // old va orqa devor
     for (const [row, dir] of [[grid[0], -1], [grid[grid.length - 1], 1]] as const) for (let k = 0; k < 7; k++) { const a = row[k], b = row[k + 1], c = row[row.length - 2 - k], d = row[row.length - 1 - k]; m.flat([a, b, c, d], [dir, 0, 0], k < 1 ? TRIM : body); }
     // arkalar ichi va tagi qora bo'lib ko'rinsin
     e.box(-0.25 * L, 0.4, 0, 3.7 * L, 0.4, 1.36, BLACK); for (const x of [-AXLE, AXLE]) e.box(x * L, 0.45, 0, 0.72 * L, 0.42, 1.7, BLACK);
 
     // salon: yon oynalar, tom, old va orqa oyna
-    const [c0, c1] = s.cab, H = s.roof, arc = [[0, 0], [0.13, 0.42], [0.27, 0.8], [0.4, 0.98], [0.52, 1], [0.64, 0.86], [0.8, 0.5], [1, 0]], top = Array.from({ length: 23 }, (_, i) => i / 22);
+    const [c0, c1] = s.cab, H = s.roof, arc = s.high ? [[0, 0], [0.05, 0.62], [0.12, 0.95], [0.3, 1], [0.52, 1], [0.66, 0.92], [0.82, 0.52], [1, 0]] : [[0, 0], [0.13, 0.42], [0.27, 0.8], [0.4, 0.98], [0.52, 1], [0.64, 0.86], [0.8, 0.5], [1, 0]], top = Array.from({ length: 23 }, (_, i) => i / 22);
     const cab = top.map((t) => {
       const x = c0 + (c1 - c0) * t, [w0, b] = at(x), w = w0 * s.wide * 0.86, hh = Math.max(0, catmull(arc, t, 1)) * H, X = x * L, base = b - 0.03, taper = 1 - 0.12 * Math.abs(t - 0.45);
       return mirror([[1, 0], [0.955, 0.4], [0.9, 0.78], [0.8, 0.95], [0.6, 1.02], [0.32, 1.05], [0, 1.06]].map(([z, y]) => [X, base + hh * y, w * z * taper]));
@@ -116,7 +121,7 @@ export class Garage {
       const t = (i + 0.5) / 22, side = k < 2 || k > 9, pillar = k === 2 || k === 9;
       if (pillar) return body;
       if (side) return t > 0.36 && t < 0.4 ? TRIM : t < 0.12 ? body : GLASS;
-      return t > 0.33 && t < 0.6 ? body : GLASS;
+      return t > (s.high ? 0.11 : 0.33) && t < 0.6 ? (k === 5 || k === 6 ? band : body) : GLASS;
     });
 
     // mayda qismlar
