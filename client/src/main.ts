@@ -324,7 +324,7 @@ function rules() {
     h('p', {}, 'Aloqangiz uzilsa mashinangizni bot haydab turadi, qaytsangiz rul yana sizda. Birinchi odam marraga kelgach, qolganlar 40 soniya kutiladi.')));
   if (uno()) return openModal('', head('UNO qoidalari'), h('div.rules', {},
     h('p', {}, 'Stoldagi kartaning rangiga yoki raqamiga (belgisiga) mos karta tashlang. Mosi bo‘lmasa kolodadan bitta oling: u tushsa tashlashingiz mumkin, tushmasa navbat o‘tadi.'),
-    r('Ketma-ket', 'Raqami yoki belgisi bir xil kartalaringizni bitta navbatda ustma-ust tashlaysiz, masalan ko‘k 5 va qizil 5. Istamasangiz «Bo‘ldi» ni bosing. Ta’siri qo‘shiladi: ikkita +2 keyingi odamga +4, ikkita +4 esa +8 bo‘ladi, ikkita taqiq ikki kishini o‘tkazadi, ikkita yo‘nalish ikki marta buriladi'),
+    r('Ketma-ket', 'Raqami yoki belgisi bir xil kartalaringizni bitta navbatda ustma-ust tashlaysiz, masalan ko‘k 5 va qizil 5. Istamasangiz «Bo‘ldi» ni bosing. Ta’siri qo‘shiladi: ikkita +2 keyingi odamga +4, ikkita +4 esa +8 bo‘ladi, ikkita taqiq ikki kishini o‘tkazadi, ikkita yo‘nalish ikki marta buriladi. Taqiq yoki yo‘nalishdan keyin navbat o‘zingizga qaytsa, ustini faqat bitta karta bilan yopasiz'),
     r('Taqiq', 'Keyingi odam navbatini yo‘qotadi'), r('Yo‘nalish', 'O‘yin teskari tomonga aylanadi. Ikki kishida raqib navbatini yo‘qotadi'),
     r('+2', 'Keyingi odam 2 ta oladi va navbati o‘tadi'), r('Rang', 'Istalgan kartaga tushadi, rangni siz tanlaysiz'),
     r('+4', `Rangni siz tanlaysiz, keyingi odam 4 ta oladi va navbati o‘tadi. ${o?.strictFour === false ? 'Istalgan payt tushadi' : 'Faqat qo‘lingizda stoldagi rang bo‘lmasa tushadi'}`),

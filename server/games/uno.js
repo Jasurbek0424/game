@@ -48,6 +48,7 @@ export function createGame(ids, options, rnd = Math.random) {
     turn: 0, dir: 1, starter: -1, round: 0,
     drawn: null, // shu navbatda olingan karta, faqat shuni tashlash mumkin
     chain: null, chainN: 0, // shu navbatda tashlangan karta turi va soni, shu turdagisini yana tashlash mumkin
+    solo: false, // navbat taqiq yoki yo'nalishdan keyin o'ziga qaytdi (+2 va +4 dan keyin oddiy navbat): ustini faqat bitta karta bilan yopadi
     pending: 0,
     uno: null, // bitta kartasi qolib «UNO» demagan odam, keyingi yurishgacha tutsa bo'ladi
     phase: 'idle', // idle | play | roundEnd | gameEnd
@@ -82,6 +83,7 @@ export function startRound(g) {
   g.turn = g.starter;
   g.dir = 1;
   g.pending = 0;
+  g.solo = false;
   g.drawn = g.chain = g.uno = g.results = g.roundWinner = null;
   // odam ko'p bo'lsa koloda kichik qoladi, unda raqamli karta bo'lishi shart
   do {
@@ -108,7 +110,9 @@ export function canPlay(g, card) {
 }
 
 function pass(g, n = 1) {
-  g.turn = step(g, n);
+  const next = step(g, n);
+  g.solo = next === g.turn;
+  g.turn = next;
   g.drawn = g.chain = null;
 }
 
@@ -226,8 +230,8 @@ export function act(g, id, a) {
     g.dir = -g.dir;
     ev.push({ t: 'reverse', id });
   }
-  // shu turdagi karta yana bor: navbat o'zida qoladi, tashlaydi yoki «Bo'ldi» deydi
-  if (!p.hand.some((c) => valueOf(c) === v)) finishTurn(g, p, ev);
+  // shu turdagi karta yana bor: navbat o'zida qoladi, tashlaydi yoki «Bo'ldi» deydi (ustini yopayotganda bitta karta tushadi)
+  if (g.solo || !p.hand.some((c) => valueOf(c) === v)) finishTurn(g, p, ev);
   return { events: ev };
 }
 
@@ -291,6 +295,7 @@ export function removePlayer(g, id) {
     g.drawn = g.chain = null;
     ev.push({ t: 'turn' });
     if (g.pending && !g.players[g.turn].hand.some((c) => canPlay(g, c))) takePending(g, ev);
+    g.solo = false;
   }
   return ev;
 }

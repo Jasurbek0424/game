@@ -128,6 +128,28 @@ test('ketma-ket: +2, +4 yig‘iladi, taqiq va yo‘nalish qo‘shiladi', () => {
   g = setup([['RR1', 'GR1', ...REST], REST], 'R71');
   play(g, 'p0', 'RR1'); play(g, 'p0', 'GR1'); assert.equal(turn(g), 'p0');
 });
+test('taqiq yoki yo‘nalish ustini faqat bitta karta yopadi, +2 va +4 dan keyin ketma-ket tushadi', () => {
+  for (const c of ['RS1', 'RR1']) {
+    const g = setup([[c, 'R91', 'G91', 'B91', 'Y11'], ['Y91', 'G92', ...REST]], 'R71');
+    play(g, 'p0', c); assert.equal(turn(g), 'p0');
+    play(g, 'p0', 'R91'); assert.equal(turn(g), 'p1'); assert.equal(g.chain, null);
+    fails(g, 'p0', { t: 'play', card: 'G91' });
+    play(g, 'p1', 'Y91'); assert.equal(turn(g), 'p1'); // oddiy navbatda ketma-ket tashlash ishlayveradi
+    play(g, 'p1', 'G92'); assert.equal(turn(g), 'p0');
+    play(g, 'p0', 'G91'); assert.equal(turn(g), 'p0'); assert.equal(g.chain, '9');
+  }
+  const g = setup([['RS1', 'GS1', 'G91', 'B91', 'Y11'], REST], 'R71');
+  play(g, 'p0', 'RS1'); play(g, 'p0', 'GS1'); play(g, 'p0', 'G91'); assert.equal(turn(g), 'p1');
+  for (const c of ['RD1', 'WF1']) {
+    const g = setup([[c, 'G91', 'B91', 'Y11'], REST], 'R71', { strictFour: false });
+    play(g, 'p0', c, c === 'WF1' ? 'G' : undefined); assert.equal(turn(g), 'p0');
+    g.suit = 'G'; play(g, 'p0', 'G91'); assert.equal(turn(g), 'p0');
+    play(g, 'p0', 'B91'); assert.equal(turn(g), 'p1');
+  }
+  const d = setup([['RD1', 'G91', 'B91', 'Y11'], ['GD1', ...REST]], 'R71'); // raqib qaytarmay o'zi oldi
+  play(d, 'p0', 'RD1'); G.act(d, 'p1', { t: 'draw' }); assert.equal(turn(d), 'p0');
+  d.suit = 'G'; play(d, 'p0', 'G91'); assert.equal(turn(d), 'p0');
+});
 test('ketma-ket: oxirgi ikkitasi bilan yutadi, «UNO» navbat tugaganda tekshiriladi', () => {
   const hands = [['R51', 'G51'], REST, REST];
   let g = setup(hands, 'R71');
