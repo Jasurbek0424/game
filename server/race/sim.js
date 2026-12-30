@@ -17,6 +17,7 @@ export const CARS = [
 export const HALF = 9; // yo'lning yarim eni
 // rocket: oldindagini quvlaydi, front: oldinga, rear: orqaga, triple: uchta yoyilib, orb: birinchini quvlab yo'lidagilarni ham uradigan katta shar
 export const ITEMS = ['', 'nitro', 'shield', 'shock', 'rocket', 'front', 'rear', 'triple', 'orb'];
+export const SLOTS = 3; // qo'lda bir vaqtda shuncha kuch turadi
 const RADIUS = 1.5; // mashinalar to'qnashadigan doira
 
 // start doim 1-nuqtada (0, 0), birinchi to'g'ri yo'l +x tomonga
@@ -76,14 +77,14 @@ export const lapOf = (r, c) => Math.max(1, Math.min(r.laps, Math.floor(c.dist / 
 /**
  * mode: mine: shu yerda boshqariladi, auto: shu yerda bot haydaydi, far: holati tarmoqdan keladi.
  * dist: marra chizig'idan beri bosilgan yo'l (start orqada, shuning uchun manfiydan boshlanadi), lat: yo'l o'rtasidan siljish.
- * boost, shield, stun: qolgan sekundlar, item: ITEMS dagi raqam, lost: necha sekund qotib yoki teskari turibdi, hit: oxirgi zarba kuchi.
+ * boost, shield, stun: qolgan sekundlar, items: joylardagi kuchlar (ITEMS dagi raqam, 0 bo'sh), lost: necha sekund qotib yoki teskari turibdi, hit: oxirgi zarba kuchi.
  */
 export function makeCar(t, slot, e, rnd = Math.random) {
   const back = 10 + slot * 7, i = Math.round((t.len - back) / t.step) % t.n, lat = slot % 2 ? 3.6 : -3.6, spec = CARS.find((c) => c.id === e.car) ?? CARS[0];
   return {
     id: e.id, spec, name: e.name, bot: e.bot, color: e.color ?? spec.color, mode: e.bot ? 'auto' : 'far', out: false, skill: 0.88 + rnd() * 0.1, lane: (rnd() - 0.5) * 8,
     x: t.x[i] - t.tz[i] * lat, z: t.z[i] + t.tx[i] * lat, heading: Math.atan2(t.tz[i], t.tx[i]), vx: 0, vz: 0, steer: 0,
-    at: i, lat, dist: i * t.step - t.len, done: null, lost: 0, hit: 0, age: 0, item: 0, boost: 0, shield: 0, stun: 0,
+    at: i, lat, dist: i * t.step - t.len, done: null, lost: 0, hit: 0, age: 0, items: Array(SLOTS).fill(0), boost: 0, shield: 0, stun: 0,
   };
 }
 
@@ -220,9 +221,9 @@ export const standings = (r) => r.cars.filter((c) => !c.out).sort((a, b) => (a.d
 // Tarmoq uchun ixcham holat: butun sonlar. Bayroqlar: 1 bot haydayapti, 2 nitro, 4 qalqon, 8 karaxt, 16 chiqarilgan
 export const pack = (r) => r.cars.map((c) => [
   Math.round(c.x * 20), Math.round(c.z * 20), Math.round(c.heading * 500), Math.round(c.vx * 20), Math.round(c.vz * 20), Math.round(c.steer * 50), Math.round(c.dist * 10),
-  (c.mode === 'auto' ? 1 : 0) | (c.boost > 0 ? 2 : 0) | (c.shield > 0 ? 4 : 0) | (c.stun > 0 ? 8 : 0) | (c.out ? 16 : 0), c.item, c.done == null ? 0 : Math.round(c.done * 1000)]);
+  (c.mode === 'auto' ? 1 : 0) | (c.boost > 0 ? 2 : 0) | (c.shield > 0 ? 4 : 0) | (c.stun > 0 ? 8 : 0) | (c.out ? 16 : 0), c.items.reduce((a, k, i) => a | (k << (i * 4)), 0), c.done == null ? 0 : Math.round(c.done * 1000)]);
 /** Joylashuvdan tashqari hammasini yangilaydi (kuchlar, natija): o'z mashinasi uchun ham yaraydi */
 export function unpack(c, a) {
   const f = a[7], on = (b) => (f & b ? 0.4 : 0); // keyingi paketgacha yetadi
-  c.boost = on(2); c.shield = on(4); c.stun = on(8); c.out = !!(f & 16); c.item = a[8]; c.done = a[9] ? a[9] / 1000 : null;
+  c.boost = on(2); c.shield = on(4); c.stun = on(8); c.out = !!(f & 16); c.items = c.items.map((_, i) => (a[8] >> (i * 4)) & 15); c.done = a[9] ? a[9] / 1000 : null;
 }

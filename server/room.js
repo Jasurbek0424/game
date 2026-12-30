@@ -150,7 +150,7 @@ export class Room {
       case 'lobby': // poygani egasi o'rtasida ham to'xtata oladi
         if (isHost && this.game && (this.game.phase === 'gameEnd' || this.G.meta.realtime)) { this.game = null; for (const x of this.members) x.pending = false; this.push([]); this.schedule(); }
         return;
-      case 'pos': case 'use': case 'back':
+      case 'pos': case 'use': case 'drop': case 'back':
         if (this.G.meta.realtime && this.game) this.G.message(this.game, m.id, msg);
         return;
       case 'pause': // faqat yolg'iz haydayotganda

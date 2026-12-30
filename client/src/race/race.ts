@@ -5,7 +5,7 @@ import './race.css';
 import { h, icon } from '../dom';
 import { audio, muted, sfx } from '../sound';
 import type { State } from '../net';
-import { buildTrack, CARS, gapOf, ITEMS, lapOf, makeRace, place, roadAt, speedOf, spotsOf, standings, step, TRACKS, unpack, type Car, type Input, type Race, type Track } from '../../../server/race/sim.js';
+import { buildTrack, CARS, gapOf, ITEMS, lapOf, makeRace, place, roadAt, SLOTS, speedOf, spotsOf, standings, step, TRACKS, unpack, type Car, type Input, type Race, type Track } from '../../../server/race/sim.js';
 import { Garage } from './car';
 import { nameTag, Powers } from './power';
 import { buildWorld, type World } from './world';
@@ -14,7 +14,7 @@ export type RaceGame = {
   phase: 'play' | 'gameEnd'; round: number; track: string; laps: number; powers: boolean; startIn: number; paused: boolean;
   players: { id: string; name: string; car: string; color: number; bot: boolean; out: boolean }[]; results: { id: string; time: number | null }[] | null;
 };
-export type Snap = { t: 'snap'; r: number; n: number; c: number[][]; b: number[]; s?: number[][]; e?: [string, number, number][] };
+export type Snap = { t: 'snap'; r: number; n: number; c: number[][]; b: number[]; s?: number[][]; e?: [string, number, number, number?, number?][] };
 type Host = { send: (m: object) => void; me: () => string; menu: () => void; mic: () => HTMLElement; chat: () => HTMLElement };
 
 // Tiniqlik pog'onalari. Kadr kechiksa keyingisiga tushadi, ko'rish masofasi ham qisqaradi
@@ -104,13 +104,16 @@ export function openRace(host: Host) {
     return b;
   };
   const pad = (k: keyof typeof held, label: string) => { const b = h(`button.pad.${k}`, { 'aria-label': label }, icon(k)); return press(b, (v) => { held[k] = v; b.classList.toggle('on', v); apply(); }); };
-  let usedAt = 0;
-  const use = () => { if (phase === 'run' && !paused && own?.item && own.done == null && performance.now() - usedAt > 250) { usedAt = performance.now(); host.send({ t: 'use' }); } };
+  const usedAt: number[] = [];
+  /** Joydagi kuchni ishlatadi (use) yoki tashlab yuboradi (drop) */
+  const spend = (t: 'use' | 'drop', slot: number) => { const now = performance.now(); if (phase === 'run' && !paused && own?.items[slot] && own.done == null && now - (usedAt[slot] ?? 0) > 250) { usedAt[slot] = now; host.send({ t, slot }); } };
   const KEYS: Record<string, keyof typeof held> = { ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', ArrowDown: 'brake', KeyS: 'brake', Space: 'brake' };
   const key = (e: KeyboardEvent) => {
     const k = KEYS[e.code], down = e.type === 'keydown';
     if (!driving()) return;
-    if (['ShiftLeft', 'ShiftRight', 'ArrowUp', 'KeyW', 'KeyE'].includes(e.code)) { if (down && !e.repeat) use(); e.preventDefault(); return; }
+    if (['ShiftLeft', 'ShiftRight', 'ArrowUp', 'KeyW', 'KeyE'].includes(e.code)) { if (down && !e.repeat) spend('use', own?.items.findIndex((i) => i) ?? -1); e.preventDefault(); return; }
+    const d = ['Digit1', 'Digit2', 'Digit3'].indexOf(e.code), x = ['KeyZ', 'KeyX', 'KeyC'].indexOf(e.code);
+    if (d >= 0 || x >= 0) { if (down && !e.repeat) spend(d >= 0 ? 'use' : 'drop', Math.max(d, x)); e.preventDefault(); return; }
     if (k) { e.preventDefault(); held[k] = down; apply(); }
   };
   addEventListener('keydown', key); addEventListener('keyup', key);
@@ -169,7 +172,7 @@ export function openRace(host: Host) {
   }
 
   // ---------- poyga ----------
-  type Hud = { place: HTMLElement; lap: HTMLElement; speed: HTMLElement; time: HTMLElement; big: HTMLElement; note: HTMLElement; warn: HTMLElement; use: HTMLButtonElement; map: CanvasRenderingContext2D; base: HTMLCanvasElement; at: (x: number, z: number) => [number, number] };
+  type Hud = { place: HTMLElement; lap: HTMLElement; speed: HTMLElement; time: HTMLElement; big: HTMLElement; note: HTMLElement; warn: HTMLElement; slots: { use: HTMLButtonElement; drop: HTMLButtonElement }[]; map: CanvasRenderingContext2D; base: HTMLCanvasElement; at: (x: number, z: number) => [number, number] };
   let hud: Hud | null = null, hudAt = 0, noteAt = 0, sentAt = 0, backAt = 0, clockAt = 0;
   function begin(g: RaceGame, at: number) {
     clear(); round = g.round; setWorld(g.track); document.body.classList.add('driving');
@@ -190,8 +193,12 @@ export function openRace(host: Host) {
     const pt = (x: number, z: number): [number, number] => [S + (x - (x0 + x1) / 2) * k, S + (z - (z0 + z1) / 2) * k];
     const b = base.getContext('2d')!; b.lineJoin = 'round'; b.beginPath(); for (let i = 0; i < track.n; i += 2) b.lineTo(...pt(track.x[i], track.z[i])); b.closePath();
     b.strokeStyle = 'rgba(8,5,22,.75)'; b.lineWidth = 15; b.stroke(); b.strokeStyle = '#cfc8ff'; b.lineWidth = 7; b.stroke();
-    const power = h('button.usebtn', { 'aria-label': 'Kuch', disabled: true }) as HTMLButtonElement; press(power, (v) => { if (v) use(); });
-    hud = { place: h('b.place'), lap: h('span'), speed: h('b'), time: h('span'), big: h('div.big', { role: 'status' }), note: h('div.note', { role: 'status' }), warn: h('div.warn', { hidden: true }), use: power, map: map.getContext('2d')!, base, at: pt };
+    const slots = Array.from({ length: SLOTS }, (_, i) => {
+      const use = h('button.usebtn', { 'aria-label': 'Kuch yo‘q', disabled: true }) as HTMLButtonElement, drop = h('button.dropbtn', { 'aria-label': 'Tashlab yuborish', hidden: true }, icon('close')) as HTMLButtonElement;
+      press(use, (v) => { if (v) spend('use', i); }); press(drop, (v) => { if (v) spend('drop', i); });
+      return { use, drop };
+    }), power = h('div.slots', {}, slots.map((s, i) => h('div.slot', { 'data-key': i + 1 }, s.drop, s.use)));
+    hud = { place: h('b.place'), lap: h('span'), speed: h('b'), time: h('span'), big: h('div.big', { role: 'status' }), note: h('div.note', { role: 'status' }), warn: h('div.warn', { hidden: true }), slots, map: map.getContext('2d')!, base, at: pt };
     ui.replaceChildren(
       h('div.rtop.hud', {}, h('div.pos', {}, hud.place, h('div', {}, hud.lap, hud.time)), h('div.rbtns', {}, micEl(), menuBtn())),
       map, hud.big, hud.note, hud.warn, ...(own ? [h('div.speed', {}, hud.speed, 'km/soat'), g.powers && power, h('div.pads', {}, pad('left', 'Chapga'), pad('brake', 'Tormoz'), pad('right', 'O‘ngga'))].filter((x) => x !== false) : [h('p.watch', {}, 'Tomosha qilyapsiz. Keyingi poygada qatnashasiz')]) as Node[]);
@@ -203,7 +210,7 @@ export function openRace(host: Host) {
   const menuBtn = () => h('button.rbtn', { 'aria-label': 'Menyu', onclick: () => { if (alone() && driving()) host.send({ t: 'pause', on: true }); else host.menu(); } }, icon(alone() ? 'pause' : 'menu'));
   const text = (e: HTMLElement, s: string) => { if (e.textContent !== s) e.textContent = s; };
   const note = (s: string) => { if (hud) { text(hud.note, s); noteAt = performance.now(); } };
-  let itemShown = -1, alarmAt = 0;
+  let alarmAt = 0;
   function drawHud() {
     if (!race || !hud) return;
     const me = focus!, u = hud, live = standings(race);
@@ -211,18 +218,21 @@ export function openRace(host: Host) {
     text(u.time, clock(own?.done ?? race.time)); text(u.speed, String(Math.round(Math.max(0, speedOf(me)) * 3.6)));
     if (phase === 'run' && race.time > 1.2) text(u.big, own && own.mode === 'mine' && own.lost > 0.7 ? 'Teskari!' : '');
     if (u.note.textContent && performance.now() - noteAt > 1800) text(u.note, '');
-    const it = own?.item ?? 0;
-    if (it !== itemShown || !u.use.dataset.i) { itemShown = it; const n = ITEMS[it]; u.use.dataset.i = n || 'yoq'; u.use.disabled = !n; u.use.setAttribute('aria-label', n ? LABEL[n] : 'Kuch yo‘q'); u.use.replaceChildren(...(n ? [icon(n), h('span', {}, LABEL[n])] : [])); }
+    u.slots.forEach(({ use, drop }, i) => {
+      const n = ITEMS[own?.items[i] ?? 0]; if (use.dataset.i === (n || 'yoq')) return;
+      use.dataset.i = n || 'yoq'; use.disabled = drop.hidden = !n; use.setAttribute('aria-label', n ? LABEL[n] : 'Kuch yo‘q'); drop.setAttribute('aria-label', n ? `${LABEL[n]}: tashlab yuborish` : 'Tashlab yuborish');
+      use.replaceChildren(...(n ? [icon(n), h('span', {}, LABEL[n])] : []));
+    });
     const g = u.map; g.clearRect(0, 0, 208, 208); g.drawImage(u.base, 0, 0);
     for (const c of live) { const [x, y] = u.at(c.x, c.z), m = c === own; g.beginPath(); g.arc(x, y, m ? 10 : c.bot ? 6 : 8, 0, 7); g.fillStyle = m ? '#fff' : '#' + c.color.toString(16).padStart(6, '0'); g.fill(); if (m || !c.bot) { g.strokeStyle = m ? '#e8203c' : '#fff'; g.lineWidth = m ? 5 : 2.5; g.stroke(); } }
     // o'qlar xaritada qizil nuqta. Orqadan menga yetib kelayotgani haqida ogohlantiradi
-    let near = Infinity;
+    let near = Infinity, orb = false;
     for (const o of powers?.shots.values() ?? []) {
       const p = roadAt(track, o.s, o.lat), [x, y] = u.at(p.x, p.z); g.beginPath(); g.arc(x, y, o.kind === 'orb' ? 7 : 4, 0, 7); g.fillStyle = '#ff4d4d'; g.fill();
-      if (own && own.done == null && (o.to === mine || o.kind === 'orb')) { const d = gapOf(track, o.s, own.dist); if (d > 0 && d < 220) near = Math.min(near, d); }
+      if (own && own.done == null && (o.to === mine || o.kind === 'orb')) { const d = gapOf(track, o.s, own.dist); if (d > 0 && d < 220 && d < near) { near = d; orb = o.kind === 'orb'; } }
     }
     const danger = near < Infinity; u.warn.hidden = !danger;
-    if (danger) { text(u.warn, `Orqangizda o‘q: ${Math.round(near / 5) * 5} m`); const now = performance.now(); if (now - alarmAt > (near < 70 ? 320 : 750)) { alarmAt = now; sfx.alarm(); } }
+    if (danger) { text(u.warn, `Orqangizda ${orb ? 'shar' : 'o‘q'}: ${Math.round(near / 5) * 5} m`); const now = performance.now(); if (now - alarmAt > (near < 70 ? 320 : 750)) { alarmAt = now; sfx.alarm(); } }
   }
   let menu: HTMLElement | null = null;
   function pause(on: boolean) {
@@ -289,12 +299,18 @@ export function openRace(host: Host) {
       } else if (c.mode === 'far') { adopt(i, a, lag); c.mode = 'mine'; }
     });
     powers?.sync(m.s ?? [], lag);
-    for (const [k, a, b] of m.e ?? []) happen(k, a, b, now);
+    for (const [k, a, b, s, lat] of m.e ?? []) { if (k === 'pop') pop(a, b, roadAt(track, s!, lat!), now); else happen(k, a, b, now); }
     if (own?.done != null && phase === 'run') result(); else if (phase === 'done' && !over && m.e?.some(([k]) => k === 'done')) result();
+  }
+  /** Orqaga otilgan o'q (a) katta sharni (b otgan) urib tushirdi */
+  function pop(a: number, b: number, at: { x: number; z: number }, now: number) {
+    powers?.boom(at, now, 4.5, 0x8f5bff);
+    if (a === mine || b === mine || Math.hypot(at.x - camera.position.x, at.z - camera.position.z) < 90) sfx.boom();
+    if (a === mine) note('Katta sharni urib tushirdingiz!'); else if (b === mine) note(`${race!.cars[a].name} sharingizni urib tushirdi`);
   }
   function happen(k: string, a: number, b: number, now: number) {
     const to = race!.cars[b], from = race!.cars[a];
-    if (k === 'take') { if (a === mine) { sfx.msg(); const n = ITEMS[own!.item]; note(GOT[n] ?? LABEL[n] ?? ''); } }
+    if (k === 'take') { if (a === mine) { sfx.msg(); const n = ITEMS[b]; note(GOT[n] ?? LABEL[n] ?? ''); } }
     else if (k === 'nitro') { if (a === mine) { sfx.boost(); navigator.vibrate?.(40); } }
     else if (k === 'shield') { if (a === mine) sfx.turn(); }
     else if (k === 'fire') { if (a === mine || meshes[a].position.distanceTo(camera.position) < 60) sfx.shoot(); }

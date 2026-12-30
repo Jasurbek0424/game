@@ -27,6 +27,7 @@ const SHOTS = {
   triple: { v: 50, life: 1.8, wide: 1.7, stun: STUN },
   orb: { v: 105, life: 20, wide: 4, stun: 1.7 },
 };
+const ORB_WIDE = 5; // orqaga otilgan o'q katta sharni shuncha yon masofada ham urib tushiradi
 const LOCK = 160; // quvlovchi o'q shuncha masofadagini nishonga oladi
 // qutidan nima chiqadi: takrorlangani ko'proq tushadi. Birinchiga oldinga otadigan narsa kerak emas, katta shar faqat orqadagilarga
 const LEAD = ['nitro', 'shield', 'shield', 'rear', 'rear'];
@@ -78,7 +79,8 @@ export function message(g, id, msg) {
   if (!c || g.phase !== 'play') return;
   if (msg.t === 'back') { if (c.done != null) return; c.mode = 'far'; c.heard = g.race.time; c.sent = c.dist; c.age = 0; return; }
   if (g.startIn > 0 || g.paused || c.mode !== 'far' || c.done != null) return;
-  if (msg.t === 'use') return void use(g, c);
+  if (msg.t === 'use') return void use(g, c, msg.slot ?? c.items.findIndex((k) => k));
+  if (msg.t === 'drop') { if ([...c.items.keys()].includes(msg.slot)) c.items[msg.slot] = 0; return; }
   if (msg.t !== 'pos' || !Array.isArray(msg.p) || msg.p.length !== 7 || !msg.p.every(Number.isFinite)) return;
   const [x, z, heading, vx, vz, steer, dist] = msg.p, t = g.race.track, wait = g.race.time - c.heard;
   if (dist - c.sent > TOP * wait + 15 || Math.hypot(vx, vz) > TOP || Math.abs(steer) > 1.5) return;
@@ -89,8 +91,8 @@ export function message(g, id, msg) {
   c.sent = c.dist;
 }
 
-function use(g, c) {
-  const kind = ITEMS[c.item];
+function use(g, c, slot) {
+  const kind = ITEMS[[...c.items.keys()].includes(slot) ? c.items[slot] : 0];
   if (!kind || c.stun > 0) return;
   if (kind === 'nitro') c.boost = NITRO;
   else if (kind === 'shield') c.shield = SHIELD;
@@ -100,7 +102,7 @@ function use(g, c) {
     if (!to) return cry(g, 'none', c); // nishon yo'q, zarba qo'lida qoladi
     cry(g, strike(to, STUN) ? 'shock' : 'block', c, to);
   }
-  c.item = 0;
+  c.items[slot] = 0;
   if (kind === 'nitro' || kind === 'shield') cry(g, kind, c);
 }
 /** Zarba yoki o'q tegdi. Qalqon bitta zarbani yutadi, yaqinda karaxt bo'lganga qayta ta'sir qilmaydi */
@@ -118,9 +120,21 @@ function shoot(g, c, kind) {
   if (to === c) to = null;
   for (const w of kind === 'triple' ? [-7, 0, 7] : [0])
     g.shots.push({ id: ++shotId, kind, from: c, to, s: c.dist + (kind === 'rear' ? -3 : 3), lat: c.lat, v: kind === 'front' || kind === 'triple' ? own + S.v : S.v, w, left: S.life, gaps: new Map() });
-  g.events.push(['fire', g.race.cars.indexOf(c), c.item]);
+  g.events.push(['fire', g.race.cars.indexOf(c), ITEMS.indexOf(kind)]);
+}
+/** Orqaga otilgan o'q katta sharga duch kelsa, ikkalasi ham yo'qoladi */
+function clash(g) {
+  const t = g.race.track, gone = new Set();
+  for (const a of g.shots) if (a.kind === 'rear') for (const b of g.shots) {
+    if (b.kind !== 'orb' || gone.has(b) || Math.abs(gapOf(t, a.s, b.s)) > 3.5 || Math.abs(a.lat - b.lat) > ORB_WIDE) continue;
+    gone.add(a); gone.add(b);
+    g.events.push(['pop', g.race.cars.indexOf(a.from), g.race.cars.indexOf(b.from), Math.round(b.s), Math.round(b.lat)]);
+    break;
+  }
+  if (gone.size) g.shots = g.shots.filter((o) => !gone.has(o));
 }
 function moveShots(g, dt) {
+  clash(g);
   const { cars, track: t } = g.race;
   g.shots = g.shots.filter((o) => {
     if ((o.left -= dt) <= 0) return false;
@@ -157,32 +171,38 @@ function ahead(g, c, near = REACH) {
 function boxes(g) {
   const { race: r } = g, order = standings(r).filter((c) => c.done == null), lead = order[0];
   for (const c of r.cars) {
-    const from = c.was; c.was = c.dist;
-    if (c.out || c.item || c.done != null || c.dist <= from || c.dist - from > 60) continue;
+    const from = c.was, slot = c.items.indexOf(0); c.was = c.dist;
+    if (c.out || slot < 0 || c.done != null || c.dist <= from || c.dist - from > 60) continue;
     for (let i = 0; i < g.spots.length; i++) {
       const b = g.spots[i], near = b.s + Math.round((c.dist - b.s) / r.track.len) * r.track.len;
       if (g.back[i] > r.time || near <= from || near > c.dist || Math.abs(c.lat - b.lat) > 2.3) continue;
       g.back[i] = r.time + RESPAWN;
       const bag = c === lead ? LEAD : order.indexOf(c) >= order.length / 2 ? LAST : PACK;
-      c.item = ITEMS.indexOf(bag[Math.floor(g.rnd() * bag.length)]);
+      c.items[slot] = ITEMS.indexOf(bag[Math.floor(g.rnd() * bag.length)]);
       c.hold = 0.8 + g.rnd() * 3;
-      cry(g, 'take', c);
+      g.events.push(['take', g.race.cars.indexOf(c), c.items[slot]]);
       break;
     }
   }
 }
 function botPowers(g, c, dt) {
-  if (!c.item || (c.hold -= dt) > 0) return;
-  const t = g.race.track, kind = ITEMS[c.item];
-  if (kind === 'nitro') for (let k = 2; k < 30; k += 4) if (Math.abs(t.bend[(c.at + k) % t.n]) > 0.009) return; // burilishda yoqmaydi
-  if (kind === 'shock' && !ahead(g, c)) return;
+  if (!c.items.some((k) => k) || (c.hold -= dt) > 0) return;
+  const slot = c.items.findIndex((k) => k && ready(g, c, ITEMS[k])); // biri hozir kerak bo'lmasa, keyingisini ko'radi
+  if (slot < 0) return;
+  use(g, c, slot); c.hold = 0.8 + g.rnd() * 3;
+}
+function ready(g, c, kind) {
+  const t = g.race.track;
+  if (kind === 'nitro') for (let k = 2; k < 30; k += 4) if (Math.abs(t.bend[(c.at + k) % t.n]) > 0.009) return false; // burilishda yoqmaydi
+  if (kind === 'shock' && !ahead(g, c)) return false;
   // o'qni nishon to'g'ri kelganda otadi, uzoq kutib qolsa shunchaki otib yuboradi
-  if (kind === 'rocket' && c.hold > -8 && !ahead(g, c, LOCK)) return;
+  if (kind === 'rocket' && c.hold > -8 && !ahead(g, c, LOCK)) return false;
   const line = (from, to, wide) => g.race.cars.some((o) => { const d = gapOf(t, c.dist, o.dist); return o !== c && !o.out && o.done == null && d > from && d < to && Math.abs(o.lat - c.lat) < wide; });
-  if (kind === 'front' && c.hold > -8 && !line(4, 60, 1.6)) return;
-  if (kind === 'triple' && c.hold > -8 && !line(4, 50, 4)) return;
-  if (kind === 'rear' && c.hold > -8 && !line(-45, -4, 1.6)) return;
-  use(g, c);
+  if (kind === 'front' && c.hold > -8 && !line(4, 60, 1.6)) return false;
+  if (kind === 'triple' && c.hold > -8 && !line(4, 50, 4)) return false;
+  const orb = () => g.shots.some((o) => { const d = gapOf(t, o.s, c.dist); return o.kind === 'orb' && o.from !== c && d > 0 && d < 90 && Math.abs(o.lat - c.lat) < ORB_WIDE; });
+  if (kind === 'rear' && c.hold > -8 && !orb() && !line(-45, -4, 1.6)) return false;
+  return true;
 }
 
 /** dt sekund o'tdi. online(id): shu odam hozir ulanganmi. Poyga tugasa true */
@@ -202,7 +222,7 @@ export function tick(g, dt, online) {
   if (g.options.powers) boxes(g);
   for (const c of r.cars) if (c.done == null && !c.out && c.dist >= r.laps * r.track.len) {
     const over = c.dist - r.laps * r.track.len;
-    c.done = Math.max(0, r.time - over / Math.max(10, Math.hypot(c.vx, c.vz))); c.item = 0;
+    c.done = Math.max(0, r.time - over / Math.max(10, Math.hypot(c.vx, c.vz))); c.items.fill(0);
     if (!c.bot) g.first ??= r.time;
     cry(g, 'done', c);
   }

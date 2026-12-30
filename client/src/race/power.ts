@@ -53,7 +53,7 @@ export class Powers {
     }
     for (const id of this.shots.keys()) if (!seen.has(id)) this.shots.delete(id);
   }
-  boom(at: THREE.Vector3, now: number, big: number, color: number) { this.bursts.push({ x: at.x, z: at.z, t: now, big, c: new THREE.Color(color) }); if (this.bursts.length > 12) this.bursts.shift(); }
+  boom(at: { x: number; z: number }, now: number, big: number, color: number) { this.bursts.push({ x: at.x, z: at.z, t: now, big, c: new THREE.Color(color) }); if (this.bursts.length > 12) this.bursts.shift(); }
   private drawShots(now: number, dt: number) {
     let b = 0, r = 0, l = 0;
     const soft = Math.exp(-dt * 10), col = new THREE.Color();

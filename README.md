@@ -68,7 +68,7 @@ Qo'shiladigan (podkidnoy) Durak, 36 karta. «O'tkazish» (perevodnoy) lobbida yo
 
 ## Neon poyga
 
-Karta o'yinlari bilan bir xil xona: kod, ovoz, chat. 6 kishigacha, bo'sh joylarni botlar to'ldiradi. Yettita yo'l (shahar, tog', sohil, cho'l, qorli o'rmon, vulqon, Samarqand), o'nta mashina, 1 dan 7 gacha aylana. Qutilardan nitro, qalqon, zarba va beshta o'q chiqadi: quvlovchi raketa, oldinga, orqaga, uchtalik va birinchini quvlaydigan katta shar.
+Karta o'yinlari bilan bir xil xona: kod, ovoz, chat. 6 kishigacha, bo'sh joylarni botlar to'ldiradi. Yettita yo'l (shahar, tog', sohil, cho'l, qorli o'rmon, vulqon, Samarqand), o'nta mashina, 1 dan 7 gacha aylana. Qutilardan nitro, qalqon, zarba va beshta o'q chiqadi: quvlovchi raketa, oldinga, orqaga, uchtalik va birinchini quvlaydigan katta shar. Bir vaqtda 3 ta kuch olib yurish mumkin, keragi bo'lmagani tashlab yuboriladi. Katta sharni orqaga otilgan o'q urib tushiradi.
 
 - `server/race/sim.js`: sof hisob (yo'llar, harakat, botlar). Server ham, brauzer ham shu faylni ishlatadi, turlari `sim.d.ts` da. Yangi yo'l `TRACKS` ga nuqtalar bilan qo'shiladi, burilishi juda tik bo'lsa test aytadi.
 - `server/games/race.js`: sanoq, qutilar, kuchlar, o'qlar (`SHOTS` da tezligi va kengligi, `LEAD`, `PACK`, `LAST` da qutidan chiqish ehtimoli), natija. O'q yo'l bo'ylab uchadi: joyi masofa va yonga siljish bilan saqlanadi. `meta.realtime` bo'lgani uchun xona navbat o'rniga soat bilan yuradi (sekundiga 20 marta).

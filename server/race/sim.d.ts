@@ -7,7 +7,7 @@ export type Car = {
   id: string; spec: CarSpec; name: string; bot: boolean; color: number; mode: Mode; out: boolean; skill: number; lane: number;
   x: number; z: number; heading: number; vx: number; vz: number; steer: number;
   at: number; lat: number; dist: number; done: number | null; lost: number; hit: number; age: number;
-  item: number; boost: number; shield: number; stun: number;
+  items: number[]; boost: number; shield: number; stun: number;
 };
 export type Shot = { s: number; lat: number; v: number; w: number };
 export type Entry = { id: string; name: string; car: string; color?: number; bot: boolean };
@@ -17,6 +17,7 @@ export type TrackId = 'shahar' | 'tog' | 'sohil' | 'chol' | 'qish' | 'vulqon' | 
 
 export const CARS: CarSpec[];
 export const HALF: number;
+export const SLOTS: number;
 export const ITEMS: readonly ['', 'nitro', 'shield', 'shock', 'rocket', 'front', 'rear', 'triple', 'orb'];
 export const TRACKS: Record<TrackId, { name: string; points: [number, number][] }>;
 export function buildTrack(id?: string): Track;

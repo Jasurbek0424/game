@@ -314,13 +314,14 @@ function rules() {
   const r = (t: string, d: string) => h('div.rule', {}, h('b', {}, t), h('span', {}, d));
   if (racing()) return openModal('', head('Poyga qoidalari'), h('div.rules', {},
     h('p', {}, 'Gaz o‘zi bosiladi, siz faqat burasiz va kerak joyda tormoz berasiz. Belgilangan aylanani birinchi tugatgan yutadi.'),
-    r('Boshqaruv', 'Telefonda ekrandagi tugmalar. Kompyuterda strelkalar yoki A/D, tormoz: pastga yoki probel, kuch: Shift'),
+    r('Boshqaruv', 'Telefonda ekrandagi tugmalar. Kompyuterda strelkalar yoki A/D, tormoz: pastga yoki probel, kuchlar: 1, 2, 3 (Shift birinchisini ishlatadi), tashlab yuborish: Z, X, C'),
+    o?.powers === false ? null : r('Uchta joy', 'Bir vaqtda 3 ta kuch olib yurasiz, xohlaganingizni bosib ishlatasiz. Kerakmasini yonidagi × bilan tashlab, joy bo‘shatasiz'),
     o?.powers === false ? null : r('Qutilar', 'Yo‘ldagi sariq qutiga kirsangiz bitta kuch yoki o‘q olasiz. Yangisini olish uchun avval qo‘lingizdagisini ishlating'),
     o?.powers === false ? null : r('Nitro', '2 soniya tezlashasiz'), o?.powers === false ? null : r('Qalqon', '5 soniya turadi, bitta zarba yoki o‘qni to‘sadi'),
     o?.powers === false ? null : r('Zarba', 'Oldingizdagi eng yaqin mashinani (90 metrgacha) aylantirib sekinlatadi'),
     ...(o?.powers === false ? [] : [r('Raketa', 'Oldingizdagi eng yaqin raqibni (160 metrgacha) orqasidan quvib uradi'), r('Oldinga', 'To‘g‘riga uchadi, raqib bilan bir chiziqda turib oting'),
       r('Orqaga', 'Orqangizdan kelayotganni uradi'), r('Uch o‘q', 'Uchtasi yoyilib oldinga uchadi, devordan qaytadi'), r('Shar', 'Birinchi o‘rindagini quvadi, yo‘lidagi hammani urib ketadi. Faqat orqada qolganlarga tushadi'),
-      h('p', {}, 'O‘q tekkan mashina aylanib sekinlaydi, keyin 3 soniya unga boshqasi ta’sir qilmaydi. «Orqangizda o‘q» yozuvi chiqsa va qalqoningiz bo‘lsa, shu payt yoqing.')]),
+      h('p', {}, 'O‘q tekkan mashina aylanib sekinlaydi, keyin 3 soniya unga boshqasi ta’sir qilmaydi. «Orqangizda o‘q» yozuvi chiqsa va qalqoningiz bo‘lsa, shu payt yoqing. Katta sharni esa orqaga otiladigan o‘q bilan urib tushirsa bo‘ladi.')]),
     h('p', {}, 'Aloqangiz uzilsa mashinangizni bot haydab turadi, qaytsangiz rul yana sizda. Birinchi odam marraga kelgach, qolganlar 40 soniya kutiladi.')));
   if (uno()) return openModal('', head('UNO qoidalari'), h('div.rules', {},
     h('p', {}, 'Stoldagi kartaning rangiga yoki raqamiga (belgisiga) mos karta tashlang. Mosi bo‘lmasa kolodadan bitta oling: u tushsa tashlashingiz mumkin, tushmasa navbat o‘tadi.'),
